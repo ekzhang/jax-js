@@ -124,6 +124,15 @@ export function dtypedJsArray(dtype: DType, data: number[]): DataArray {
 }
 
 /**
+ * Simplification results shared across `simplify()` calls, so the same index
+ * expressions in repeated kernels (e.g. identical layers of a model) are only
+ * simplified once. Keyed by hash like the per-call cache it replaces; cleared
+ * when it grows past a bound.
+ */
+const sharedSimplifyCache = new Map<number, AluExp>();
+const SHARED_SIMPLIFY_CACHE_LIMIT = 400_000;
+
+/**
  * Mathematical expression on scalar values.
  *
  * This is similiar to and based on tinygrad's UOp class, but it's more specific
@@ -677,9 +686,14 @@ export class AluExp implements FpHashable {
    * Simplify the expression by replacing any known patterns and deduping
    * identical subexpressions.
    */
-  simplify(cache: Map<number, AluExp> = new Map()): AluExp {
+  simplify(cache?: Map<number, AluExp>): AluExp {
     // Cache this to avoid recomputing if it's called twice.
     if (this.#simplified !== undefined) return this.#simplified;
+    if (cache === undefined) {
+      if (sharedSimplifyCache.size > SHARED_SIMPLIFY_CACHE_LIMIT)
+        sharedSimplifyCache.clear();
+      cache = sharedSimplifyCache;
+    }
 
     // Extra help: `cache` can be used across multiple calls.
     const hash = this.getHash();

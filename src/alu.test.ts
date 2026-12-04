@@ -441,3 +441,18 @@ test("AluExp.evaluate does not evaluate the untaken where branch", () => {
   expect(e.evaluate({ idx: 0 }, globals)).toBe(10);
   expect(e.evaluate({ idx: 3 }, globals)).toBe(-1);
 });
+
+test("AluExp.simplify() reuses results across calls", () => {
+  const build = () => {
+    const i = AluExp.variable(DType.Int32, "gidx");
+    return AluExp.mod(
+      AluExp.idiv(AluExp.add(i, AluExp.i32(64)), AluExp.i32(8)),
+      AluExp.i32(8),
+    );
+  };
+  expect(build().simplify()).toBe(build().simplify());
+  // Signed zeros stay distinct in the shared cache.
+  const negZero = AluExp.f32(-0).simplify();
+  expect(Object.is(AluExp.f32(0).simplify().arg, 0)).toBe(true);
+  expect(Object.is(negZero.arg, -0)).toBe(true);
+});
