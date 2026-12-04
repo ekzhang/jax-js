@@ -81,7 +81,16 @@ export class WebGPUBackend implements Backend {
     if (initialData && initialData.byteLength !== size) {
       throw new Error("initialData size does not match buffer size");
     }
-    const allocatedSize = Math.ceil(size / 4) * 4 || 4;
+    let allocatedSize = Math.ceil(size / 4) * 4 || 4;
+    if (allocatedSize <= MAX_REUSABLE_BUFFER_BYTES) {
+      // We also pad buffers to size ranges to promote reuse.
+      // Size ranges are: 4, 8, 16, 32, 64, 128, 192, 256, 320, ...
+      //   (i.e., four values per power-of-two range, with min distance 64 bytes)
+      const nextPowerOfTwo = 2 ** Math.ceil(Math.log2(allocatedSize));
+      const step = Math.min(nextPowerOfTwo, Math.max(64, nextPowerOfTwo / 8));
+      allocatedSize = Math.ceil(allocatedSize / step) * step;
+    }
+
     const buffer =
       size === 0 ? this.#reusableZsb : this.#acquireBuffer(allocatedSize);
 
