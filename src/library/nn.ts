@@ -19,7 +19,6 @@ import {
   maximum,
   negative,
   onesLike,
-  reciprocal,
   repeat,
   sqrt,
   square,
@@ -32,6 +31,7 @@ import { eye, fudgeArray, tri } from "../frontend/array";
 import {
   type Axis,
   erfc,
+  promoteToFloat,
   type ReduceOpts,
   shrink,
   stopGradient,
@@ -57,24 +57,34 @@ export function relu6(x: ArrayLike): Array {
 }
 
 /**
+ * @function
  * Sigmoid activation function, computed element-wise:
  * `sigmoid(x) = 1 / (1 + exp(-x))`.
  *
  * Reference: https://en.wikipedia.org/wiki/Sigmoid_function
  */
-export function sigmoid(x: ArrayLike): Array {
-  return reciprocal(exp(negative(x)).add(1));
-}
+export const sigmoid = jit((x: Array): Array => {
+  x = promoteToFloat(x);
+  const isNegative = less(x.ref, 0);
+  // Select the exponent first so exp and its derivative cannot overflow.
+  const e = exp(where(isNegative.ref, x.ref, x.neg()));
+  return where(isNegative, e.ref, 1).div(e.add(1));
+});
 
 /**
+ * @function
  * Softplus activation function:
  * `softplus(x) = log(1 + exp(x))`.
  *
  * Reference: https://en.wikipedia.org/wiki/Softplus
  */
-export function softplus(x: ArrayLike): Array {
-  return log(exp(x).add(1));
-}
+export const softplus = jit((x: Array): Array => {
+  x = promoteToFloat(x);
+  // Use the same sign test in both terms to get the right derivative at zero.
+  const isNegative = less(x.ref, 0);
+  const e = exp(where(isNegative.ref, x.ref, x.ref.neg()));
+  return where(isNegative, 0, x).add(log1p(e));
+});
 
 /**
  * @function
