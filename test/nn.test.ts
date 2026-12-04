@@ -45,6 +45,36 @@ suite.each(devices)("device:%s", (device) => {
       const gx = gradFn(x);
       expect(gx).toBeAllclose([0.0000454, 0.19661193, 0.19661193, 0.10499359]);
     });
+
+    test("preserves small gradients in both tails", () => {
+      const x = np.array([-200, -60, 0, 60, 200]);
+      const dx = grad((x: np.Array) => nn.sigmoid(x).sum())(x);
+      const tail = Math.exp(-60);
+      expect(dx).toBeAllclose([0, tail, 0.25, tail, 0], { atol: 0 });
+    });
+  });
+
+  suite("jax.nn.softplus()", () => {
+    test("preserves small values and avoids overflow", () => {
+      const x = np.array([-60, 0, 100, 200]);
+      const tail = Math.exp(-60);
+      expect(nn.softplus(x.ref)).toBeAllclose([tail, Math.LN2, 100, 200], {
+        atol: 0,
+      });
+      const gradFn = grad((x: np.Array) => nn.softplus(x).sum());
+      expect(gradFn(x)).toBeAllclose([tail, 0.5, 1, 1], { atol: 0 });
+      expect(grad((x: np.Array) => gradFn(x).sum())(np.array(0)).js()).toBe(
+        0.25,
+      );
+    });
+  });
+
+  suite("jax.nn.silu()", () => {
+    test("has finite gradients at large magnitudes", () => {
+      const x = np.array([-200, -60, 0, 200]);
+      const dx = grad((x: np.Array) => nn.silu(x).sum())(x);
+      expect(dx).toBeAllclose([0, -59 * Math.exp(-60), 0.5, 1], { atol: 0 });
+    });
   });
 
   suite("jax.nn.softSign()", () => {
