@@ -2834,7 +2834,11 @@ export function blackman(M: number): Array {
  * - `heaviside(x1, x2) = 1` for `x1 > 0`.
  */
 export const heaviside = jit(function heaviside(x1: Array, x2: Array) {
-  return where(less(x1.ref, 0), 0, where(equal(x1, 0), x2, 1));
+  return where(
+    less(x1.ref, 0),
+    0,
+    where(greater(x1.ref, 0), 1, where(equal(x1, 0), x2, NaN)),
+  );
 });
 
 /** Calculate element-wise square of the input array. */

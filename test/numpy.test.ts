@@ -5052,6 +5052,14 @@ suite.each(devices)("device:%s", (device) => {
     });
   });
 
+  suite("jax.numpy.heaviside()", () => {
+    // https://github.com/ekzhang/jax-js/issues/254
+    test("heaviside propagates NaN", () => {
+      const x = np.array([NaN, 0, 1]);
+      expect(np.heaviside(x, 0.5).js()).toEqual([NaN, 0.5, 1]);
+    });
+  });
+
   suite("jax.numpy.atan()", () => {
     const numDigits = hasStrictNumerics(device) ? 5 : 3;
 
