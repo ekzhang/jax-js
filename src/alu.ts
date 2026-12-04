@@ -131,7 +131,7 @@ export function dtypedJsArray(dtype: DType, data: number[]): DataArray {
  * graph rewrite engine.
  */
 export class AluExp implements FpHashable {
-  #hash?: bigint;
+  #hash?: number;
   #simplified?: AluExp;
   #range?: [number, number];
 
@@ -348,7 +348,7 @@ export class AluExp implements FpHashable {
   }
 
   /** Compute a reasonable expression hash with low collision rate. */
-  getHash(): bigint {
+  getHash(): number {
     if (this.#hash !== undefined) return this.#hash;
     const hasher = new FpHash();
     hasher.update(this.op);
@@ -677,7 +677,7 @@ export class AluExp implements FpHashable {
    * Simplify the expression by replacing any known patterns and deduping
    * identical subexpressions.
    */
-  simplify(cache: Map<bigint, AluExp> = new Map()): AluExp {
+  simplify(cache: Map<number, AluExp> = new Map()): AluExp {
     // Cache this to avoid recomputing if it's called twice.
     if (this.#simplified !== undefined) return this.#simplified;
 
@@ -702,7 +702,7 @@ export class AluExp implements FpHashable {
     }
   }
 
-  #simplifyInner(cache: Map<bigint, AluExp>): AluExp {
+  #simplifyInner(cache: Map<number, AluExp>): AluExp {
     const src = this.src.map((x) => x.simplify(cache));
     const { op } = this;
 

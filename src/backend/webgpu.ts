@@ -43,7 +43,7 @@ export class WebGPUBackend implements Backend {
   >;
   nextSlot: number;
 
-  #cachedShaderMap = new Map<bigint, ShaderInfo>();
+  #cachedShaderMap = new Map<number, ShaderInfo>();
   #reusableZsb: GPUBuffer;
   #bufferPool = new Map<number, GPUBuffer[]>();
 
@@ -425,7 +425,7 @@ function pipelineSource(device: GPUDevice, kernel: Kernel): ShaderInfo {
 
     // Now generate (shared) expressions for each accumulator and unroll value.
     const exps: AluExp[][] = [];
-    const cache = new Map<bigint, AluExp>();
+    const cache = new Map<number, AluExp>();
     for (let up = 0; up < upcast; up++) {
       exps.push([]);
       for (let un = 0; un < unroll; un++) {
