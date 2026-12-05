@@ -367,49 +367,82 @@ export interface FpHashable {
 
 const _stagingbuf = new DataView(new ArrayBuffer(8));
 
+/** Murmur3 finalizer: spreads every input bit over the 32-bit output. */
+function fmix32(h: number): number {
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
 /**
- * Polynomial hashes modulo p are good at avoiding collisions in expectation.
- * Probability-wise, it's good enough to be used for something like
- * deduplicating seen compiler expressions, although it's not adversarial.
+ * Streaming hash for deduplicating compiler expressions, kernels and jaxprs.
  *
- * See https://en.wikipedia.org/wiki/Lagrange%27s_theorem_(number_theory)
+ * Two independent 32-bit lanes (murmur3-style mixing, `Math.imul`) are folded
+ * into a 53-bit integer, so `value` is an exact JS number usable as a `Map`
+ * key. This avoids BigInt arithmetic, which allocates on every update and made
+ * hashing a large share of tracing time. It is good enough to deduplicate
+ * expressions, though not adversarially collision-resistant.
  */
 export class FpHash {
-  value: bigint = 8773157n;
+  #a = 8773157;
+  #b = 0x9e3779b9 | 0;
 
-  #update(x: bigint) {
-    // These primes were arbitrarily chosen, should be at least 10^9.
-    const base = 873192869n;
-    const modulus = 3189051996290219n; // Less than 2^53-1, for convenience.
+  #word(x: number) {
+    let k = Math.imul(x, 0xcc9e2d51);
+    k = (k << 15) | (k >>> 17);
+    k = Math.imul(k, 0x1b873593);
+    let a = this.#a ^ k;
+    a = (a << 13) | (a >>> 19);
+    this.#a = (Math.imul(a, 5) + 0xe6546b64) | 0;
+    let b = (this.#b + Math.imul(x ^ 0x7f4a7c15, 0x85ebca6b)) | 0;
+    b ^= b >>> 15;
+    this.#b = Math.imul(b, 0xc2b2ae35) ^ this.#a;
+  }
 
-    this.value = (this.value * base + x) % modulus;
+  /** Hash an integer exactly, up to 2^53 in magnitude. */
+  #int(x: number) {
+    this.#word(x >>> 0);
+    this.#word(Math.floor(x / 4294967296) | 0);
+  }
+
+  /** The current hash, an integer in [0, 2^53). */
+  get value(): number {
+    return (
+      (fmix32(this.#a) & 0x1fffff) * 4294967296 + fmix32(this.#b ^ this.#a)
+    );
   }
 
   update(
     x: string | boolean | number | bigint | null | undefined | FpHashable,
   ): this {
     if (typeof x === "string") {
-      this.#update(BigInt(x.length));
-      for (let i = 0; i < x.length; i++) {
-        this.#update(BigInt(199 + x.charCodeAt(i)));
-      }
+      this.#word(0x51ed27 ^ x.length);
+      for (let i = 0; i < x.length; i++) this.#word(x.charCodeAt(i));
     } else if (typeof x === "number") {
-      if (Number.isInteger(x)) {
-        this.#update(68265653n ^ BigInt(x));
+      if (Number.isSafeInteger(x) && !Object.is(x, -0)) {
+        this.#word(0x2f9be6cc);
+        this.#int(x);
       } else {
+        // Floats (and -0, NaN, +/-Infinity) by their bit pattern.
         _stagingbuf.setFloat64(0, x, true);
-        this.#update(_stagingbuf.getBigUint64(0, true));
+        this.#word(0x3c6ef372);
+        this.#word(_stagingbuf.getUint32(0, true));
+        this.#word(_stagingbuf.getUint32(4, true));
       }
     } else if (typeof x === "boolean") {
-      this.#update(x ? 69069841n : 63640693n);
+      this.#word(x ? 69069841 : 63640693);
     } else if (typeof x === "bigint") {
-      // When combining the output of another hash, must be nonlinear to avoid
-      // obvious collisions.
-      this.#update(x ^ 71657401n);
+      // Low 64 bits.
+      this.#word(0x71657401);
+      this.#word(Number(BigInt.asUintN(32, x)));
+      this.#word(Number(BigInt.asUintN(32, x >> 32n)));
     } else if (x === null) {
-      this.#update(37832657n);
+      this.#word(37832657);
     } else if (x === undefined) {
-      this.#update(18145117n);
+      this.#word(18145117);
     } else {
       // If the object has a hash method, call it.
       x.hash(this);
@@ -427,7 +460,7 @@ export class FpHash {
       | undefined
       | FpHashable
     )[]
-  ): bigint {
+  ): number {
     const h = new FpHash();
     for (const x of values) h.update(x);
     return h.value;
