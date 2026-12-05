@@ -225,23 +225,30 @@ class JitProgramBuilder {
     // Intermediates are allowed to be freed independently, since they are
     // guaranteed to be unused elsewhere after the JitProgram is executed.
     // Meanwhile, inputs and consts are owned / freed elsewhere.
-    const ids = this.steps
-      .filter((s) => s.type === "malloc")
-      .map((s) => s.output);
-    for (const id of ids) {
-      // Find the last usage of this id.
-      if (outputIds.includes(id)) continue;
-      const lastUsage = this.steps.findLastIndex(
-        (s) =>
-          (s.type === "execute" &&
-            (s.outputs.includes(id) || s.inputs.includes(id))) ||
-          (s.type === "malloc" && s.output === id),
-      )!;
-      this.steps.splice(lastUsage + 1, 0, {
-        type: "free",
-        input: id,
-      });
+    //
+    // One pass finds the last usage of each malloc'd id (keys stay in malloc
+    // order), then the frees are placed right after those steps.
+    const outputs = new Set(outputIds);
+    const lastUsage = new Map<JitId, number>();
+    this.steps.forEach((s, i) => {
+      if (s.type === "malloc") {
+        lastUsage.set(s.output, i);
+      } else if (s.type === "execute") {
+        for (const id of s.inputs) if (lastUsage.has(id)) lastUsage.set(id, i);
+        for (const id of s.outputs) if (lastUsage.has(id)) lastUsage.set(id, i);
+      }
+    });
+    const freesAfter = new Map<number, JitStep[]>();
+    for (const [id, i] of lastUsage) {
+      if (outputs.has(id)) continue;
+      if (!freesAfter.has(i)) freesAfter.set(i, []);
+      freesAfter.get(i)!.push({ type: "free", input: id });
     }
+    // Frees after the same step go in reverse malloc order, as before.
+    this.steps = this.steps.flatMap((s, i) => [
+      s,
+      ...(freesAfter.get(i)?.reverse() ?? []),
+    ]);
   }
 
   pushFree(id: JitId): void {
