@@ -4,6 +4,12 @@ import { Routine } from "../routine";
 import { tuneWebgpu } from "../tuner";
 import { DEBUG, findPow2, FpHash, prod, range, strip1 } from "../utils";
 import {
+  batchEncoder,
+  batchPass,
+  flushCommands,
+  kernelRecorded,
+} from "./webgpu/batch";
+import {
   calculateGrid,
   constToWgsl,
   dtypeToWgsl,
@@ -95,6 +101,7 @@ export class WebGPUBackend implements Backend {
       size === 0 ? this.#reusableZsb : this.#acquireBuffer(allocatedSize);
 
     if (initialData && size > 0) {
+      flushCommands(this.device);
       if (initialData.byteLength % 4 === 0) {
         this.device.queue.writeBuffer(buffer, 0, initialData);
       } else {
@@ -146,9 +153,14 @@ export class WebGPUBackend implements Backend {
     const paddedSize = Math.ceil(count / 4) * 4;
     const staging = this.#createBuffer(paddedSize, { read: true });
     try {
-      const commandEncoder = this.device.createCommandEncoder();
-      commandEncoder.copyBufferToBuffer(buffer, start, staging, 0, paddedSize);
-      this.device.queue.submit([commandEncoder.finish()]);
+      batchEncoder(this.device).copyBufferToBuffer(
+        buffer,
+        start,
+        staging,
+        0,
+        paddedSize,
+      );
+      flushCommands(this.device);
 
       await mapAsyncRead(this.device, staging);
       const arrayBuffer = staging.getMappedRange();
@@ -240,6 +252,7 @@ export class WebGPUBackend implements Backend {
 
   #releaseBuffer(buffer: GPUBuffer, size: number): void {
     if (size > MAX_REUSABLE_BUFFER_BYTES) {
+      flushCommands(this.device); // Recorded kernels may still use it.
       buffer.destroy();
       return;
     }
@@ -249,6 +262,7 @@ export class WebGPUBackend implements Backend {
       return;
     }
     if (bucket.length >= MAX_REUSABLE_BUFFERS_PER_SIZE) {
+      flushCommands(this.device);
       buffer.destroy();
       return;
     }
@@ -545,7 +559,6 @@ function pipelineSubmit(
   outputs: GPUBuffer[],
 ) {
   const { data: pipelines, source } = exe;
-  const commandEncoder = device.createCommandEncoder();
   for (const { pipeline, ...shader } of pipelines) {
     if (
       inputs.length !== shader.numInputs ||
@@ -558,26 +571,15 @@ function pipelineSubmit(
     }
 
     if (shader.clearOutputs) {
-      for (const output of outputs) commandEncoder.clearBuffer(output);
+      const encoder = batchEncoder(device);
+      for (const output of outputs) encoder.clearBuffer(output);
     }
 
     const filteredPasses = shader.passes.filter(({ grid }) => prod(grid) > 0);
     if (filteredPasses.length === 0) continue; // No work to do.
 
     const slot = maybeAcquireTracingSlot(device);
-    const bindGroup = device.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
-      entries: [
-        ...inputs.map((buffer, i) => ({
-          binding: i,
-          resource: { buffer },
-        })),
-        ...outputs.map((buffer, i) => ({
-          binding: inputs.length + i,
-          resource: { buffer },
-        })),
-      ],
-    });
+    const bindGroup = cachedBindGroup(device, pipeline, inputs, outputs);
 
     let uniformBindGroup: GPUBindGroup | null = null;
     let uniformAlignment = 0;
@@ -595,19 +597,33 @@ function pipelineSubmit(
       });
     }
 
+    if (!slot) {
+      const passEncoder = batchPass(device);
+      passEncoder.setPipeline(pipeline);
+      passEncoder.setBindGroup(0, bindGroup);
+      for (let i = 0; i < filteredPasses.length; i++) {
+        if (uniformBindGroup)
+          passEncoder.setBindGroup(1, uniformBindGroup, [i * uniformAlignment]);
+        const { grid } = filteredPasses[i];
+        passEncoder.dispatchWorkgroups(grid[0], grid[1]);
+      }
+      continue;
+    }
+
+    // Timed kernels get their own passes and submit, so the trace resolves
+    // after them.
+    const commandEncoder = batchEncoder(device);
     for (let i = 0; i < filteredPasses.length; i++) {
       const { grid } = filteredPasses[i];
+      const isFirst = i === 0;
+      const isLast = i === filteredPasses.length - 1;
       let timestampWrites: GPUComputePassTimestampWrites | undefined;
-      if (slot) {
-        const isFirst = i === 0;
-        const isLast = i === filteredPasses.length - 1;
-        if (isFirst || isLast) {
-          timestampWrites = {
-            querySet: slot.batch.querySet,
-            ...(isFirst ? { beginningOfPassWriteIndex: slot.beginIndex } : {}),
-            ...(isLast ? { endOfPassWriteIndex: slot.endIndex } : {}),
-          };
-        }
+      if (isFirst || isLast) {
+        timestampWrites = {
+          querySet: slot.batch.querySet,
+          ...(isFirst ? { beginningOfPassWriteIndex: slot.beginIndex } : {}),
+          ...(isLast ? { endOfPassWriteIndex: slot.endIndex } : {}),
+        };
       }
       const passEncoder = commandEncoder.beginComputePass({ timestampWrites });
       passEncoder.setPipeline(pipeline);
@@ -617,13 +633,51 @@ function pipelineSubmit(
       passEncoder.dispatchWorkgroups(grid[0], grid[1]);
       passEncoder.end();
     }
-
-    if (slot) {
-      recordTrace(device, slot, source, filteredPasses.length, shader.code);
-    }
+    flushCommands(device);
+    recordTrace(device, slot, source, filteredPasses.length, shader.code);
   }
+  kernelRecorded(device);
+}
 
-  device.queue.submit([commandEncoder.finish()]);
+const bufferIds = new WeakMap<GPUBuffer, number>();
+let nextBufferId = 1;
+const bindGroupCache = new WeakMap<
+  GPUComputePipeline,
+  Map<string, GPUBindGroup>
+>();
+
+/**
+ * Bind group for a pipeline and its buffers, made once per buffer set. Pooled
+ * buffers recur from call to call, so most bind groups are found here.
+ */
+function cachedBindGroup(
+  device: GPUDevice,
+  pipeline: GPUComputePipeline,
+  inputs: GPUBuffer[],
+  outputs: GPUBuffer[],
+): GPUBindGroup {
+  const buffers = [...inputs, ...outputs];
+  let key = "";
+  for (const buffer of buffers) {
+    let id = bufferIds.get(buffer);
+    if (id === undefined) bufferIds.set(buffer, (id = nextBufferId++));
+    key += id + ",";
+  }
+  let cache = bindGroupCache.get(pipeline);
+  if (!cache) bindGroupCache.set(pipeline, (cache = new Map()));
+  let bindGroup = cache.get(key);
+  if (!bindGroup) {
+    if (cache.size >= 256) cache.clear();
+    bindGroup = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: buffers.map((buffer, binding) => ({
+        binding,
+        resource: { buffer },
+      })),
+    });
+    cache.set(key, bindGroup);
+  }
+  return bindGroup;
 }
 
 function combineUniforms(

@@ -16,6 +16,8 @@
  *
  * https://github.com/tensorflow/tfjs/blob/tfjs-v4.22.0/tfjs-backend-webgpu/src/backend_webgpu.ts#L379
  */
+import { flushCommands } from "./batch";
+
 export class SyncReader {
   static readonly alphaModes: GPUCanvasAlphaMode[] = [
     "opaque",
@@ -85,6 +87,7 @@ export class SyncReader {
       const texture = deviceContexts[i].getCurrentTexture();
       // Read data using a (width, height) image at `offset` in valsGPU.
       const readData = (width: number, height: number, offset: number) => {
+        flushCommands(this.device); // Kernels writing `buffer` go first.
         const encoder = this.device.createCommandEncoder();
         encoder.copyBufferToTexture(
           { buffer, bytesPerRow, offset: offset + start },
