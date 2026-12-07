@@ -4286,6 +4286,13 @@ suite.each(devices)("device:%s", (device) => {
       const c = f([np.flip(np.array([1, 2])), np.array([3, 4]), np.array([5])]);
       expect(c.js()).toEqual([2, 1, 3, 4, 5]);
     });
+
+    test("concatenate pads a reshaped constant in jit", () => {
+      const f = jit((a: np.Array) =>
+        np.concatenate([a, np.array(16.25).reshape([1])]),
+      );
+      expect(f(np.array([0, 1, 2])).js()).toEqual([0, 1, 2, 16.25]);
+    });
   });
 
   suite("jax.numpy.roll()", () => {
