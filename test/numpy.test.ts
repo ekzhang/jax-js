@@ -6370,6 +6370,14 @@ suite.each(devices)("device:%s", (device) => {
       );
       expect(result.js()).toEqual([1, 256, 65536]);
     });
+
+    test("int32 left shift by an int32 array", () => {
+      const result = np.leftShift(
+        np.array([1, 1, -1], { dtype: np.int32 }),
+        np.array([0, 4, 1], { dtype: np.int32 }),
+      );
+      expect(result.js()).toEqual([1, 16, -2]);
+    });
   });
 
   suite("jax.numpy.rightShift()", () => {
@@ -6379,6 +6387,14 @@ suite.each(devices)("device:%s", (device) => {
         np.array([0, 1, 8], { dtype: np.uint32 }),
       );
       expect(result.js()).toEqual([256, 32768, 0x00ffff00]);
+    });
+
+    test("int32 right shift by an int32 array", () => {
+      const result = np.rightShift(
+        np.array([256, 16, 7], { dtype: np.int32 }),
+        np.array([0, 4, 1], { dtype: np.int32 }),
+      );
+      expect(result.js()).toEqual([256, 1, 3]);
     });
   });
 

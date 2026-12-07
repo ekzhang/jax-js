@@ -222,8 +222,10 @@ export class WgslExpCodegen {
         else if (arg === "or") source = `(${a} | ${b})`;
         else source = dtype === DType.Bool ? `(${a} != ${b})` : `(${a} ^ ${b})`;
       } else if (op === AluOp.BitShift) {
-        if (arg === "shl") source = `(${a} << ${b})`;
-        else source = `(${a} >> ${b})`;
+        // WGSL requires the shift count to be u32, even when shifting an i32.
+        const n = src[1].dtype === DType.Uint32 ? b : `u32(${strip1(b)})`;
+        if (arg === "shl") source = `(${a} << ${n})`;
+        else source = `(${a} >> ${n})`;
       } else if (op === AluOp.Cmplt) source = `(${a} < ${b})`;
       else if (op === AluOp.Cmpne) {
         // Edge case: WebGPU doesn't handle NaN correctly, it's unspecified.
