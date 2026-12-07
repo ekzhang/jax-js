@@ -6382,6 +6382,18 @@ suite.each(devices)("device:%s", (device) => {
     });
   });
 
+  suite("large float constants", () => {
+    test("integer-valued constants above the i64 range", () => {
+      // 2^63 and 1e20 print without a decimal point in JS.
+      const x = np.array([1, 2]);
+      expect(np.multiply(x.ref, 2 ** 63).js()).toEqual([2 ** 63, 2 ** 64]);
+      expect(np.multiply(x, 1e20).js()).toEqual([
+        Math.fround(1e20),
+        Math.fround(2e20),
+      ]);
+    });
+  });
+
   suite("jax.numpy.copysign()", () => {
     test("basic copysign", () => {
       const result = np.copysign(

@@ -354,6 +354,17 @@ export function recursiveFlatten<T>(ar: RecursiveArray<T>): T[] {
 }
 
 /** Strip an outermost pair of nested parentheses from an expression, if any. */
+/**
+ * Print a finite number as a float literal for shader source. Integer-valued
+ * numbers below 1e21 print without a decimal point in JS, which WGSL and GLSL
+ * parse as integer literals: 2^63, for example, then overflows and the shader
+ * fails to compile.
+ */
+export function floatLiteral(value: number): string {
+  const s = value.toString();
+  return /[.eE]/.test(s) ? s : s + ".0";
+}
+
 export function strip1(str: string): string {
   if (str[0] === "(" && str[str.length - 1] === ")") {
     return str.slice(1, -1);
