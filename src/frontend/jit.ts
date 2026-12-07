@@ -929,7 +929,9 @@ function splitGraphDataflow(backend: Backend, jaxpr: Jaxpr): Set<Var> {
       const eqn = jaxpr.eqns[defn];
       if (!viewPrimitives.includes(eqn.primitive)) break;
       const input = eqn.inputs.find((input) => input instanceof Var);
-      if (!input) return;
+      // A view of a literal (e.g. a reshaped scalar constant) has no GlobalView
+      // to pad, so materialize it like any other non-view producer.
+      if (!input) break;
       current = input;
     }
     materializedProducers.add(current);
