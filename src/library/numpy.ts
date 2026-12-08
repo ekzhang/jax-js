@@ -2755,6 +2755,44 @@ export const copysign = jit(function copysign(x: Array, y: Array): Array {
 
 /**
  * @function
+ * Return the next representable value after `x` toward `toward`, element-wise.
+ * Both inputs must be float32. Equal inputs return `toward`.
+ */
+export const nextafter = jit(function nextafter(
+  x: Array,
+  toward: Array,
+): Array {
+  if (x.dtype !== float32 || toward.dtype !== float32) {
+    throw new TypeError("nextafter: both inputs must be float32");
+  }
+  const bits = x.view(int32);
+  const target = toward.view(int32);
+  const mask = array(0x7fffffff, { dtype: int32, device: bits.device });
+  const magnitude = bitwiseAnd(bits.ref, mask.ref);
+  const targetMagnitude = bitwiseAnd(target.ref, mask);
+
+  const zero = magnitude.ref.equal(0);
+  const same = bits.ref
+    .equal(target.ref)
+    .add(zero.ref.mul(targetMagnitude.ref.equal(0)));
+  const nan = magnitude.ref
+    .greater(0x7f800000)
+    .add(targetMagnitude.ref.greater(0x7f800000));
+
+  // Integer comparisons preserve subnormals on devices that flush them in
+  // floating-point arithmetic. The magnitude bits increase away from zero.
+  const targetSign = bitwiseAnd(target.ref, -0x80000000);
+  const away = bits.ref
+    .less(0)
+    .equal(targetSign.ref.less(0))
+    .mul(magnitude.less(targetMagnitude));
+  const step = bits.add(where(away, 1, -1));
+  const result = where(same, target, where(zero, targetSign.add(1), step));
+  return where(nan, 0x7fc00000, result).view(float32);
+});
+
+/**
+ * @function
  * Element-wise maximum of two arrays, ignoring NaNs.
  *
  * Unlike `maximum`, if one of the two elements is NaN, the other is returned.
