@@ -343,10 +343,10 @@ export function codegenWasm(kernel: Kernel): WasmCodegenResult {
   )
     funcs.exp = wasm_exp(cg);
   if (distinctOps.get(AluOp.Exp)?.has(DType.Float64))
-    funcs.exp64 = wasm_exp(cg, DType.Float64);
+    funcs.exp64 = wasm_exp(cg, true);
   if (distinctOps.get(AluOp.Log)?.has(DType.Float32)) funcs.log = wasm_log(cg);
   if (distinctOps.get(AluOp.Log)?.has(DType.Float64))
-    funcs.log64 = wasm_log(cg, DType.Float64);
+    funcs.log64 = wasm_log(cg, true);
   if (distinctOps.has(AluOp.Erf)) funcs.erf = wasm_erf(cg, funcs.exp);
   if (distinctOps.has(AluOp.Erfc)) funcs.erfc = wasm_erfc(cg, funcs.exp);
   if (distinctOps.has(AluOp.Threefry2x32))
