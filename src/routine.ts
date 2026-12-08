@@ -1,6 +1,7 @@
 // Custom lowering for advanced operations that don't fit into AluExp.
 
 import { byteWidth, DataArray, DType, dtypedArray, isFloatDtype } from "./alu";
+import { prod } from "./utils";
 
 /**
  * Advanced operations that don't fit into the `AluExp` compiler representation.
@@ -135,17 +136,16 @@ export function runCpuRoutine(
   const { name, type } = routine;
   // A buffer can be larger than the array it holds (e.g. a slice at offset 0
   // of a bigger array), so view each one at exactly its declared size.
-  const size = (shape: number[]) => shape.reduce((a, b) => a * b, 1);
   const inputAr = inputs.map((buf, i) =>
     dtypedArray(type.inputDtypes[i], buf).subarray(
       0,
-      size(type.inputShapes[i]),
+      prod(type.inputShapes[i]),
     ),
   );
   const outputAr = outputs.map((buf, i) =>
     dtypedArray(type.outputDtypes[i], buf).subarray(
       0,
-      size(type.outputShapes[i]),
+      prod(type.outputShapes[i]),
     ),
   );
   switch (name) {
@@ -178,6 +178,7 @@ const Routines = ${JSON.stringify(Routines)};
 const ${byteWidth.name} = ${byteWidth.toString()};
 const ${isFloatDtype.name} = ${isFloatDtype.toString()};
 const ${dtypedArray.name} = ${dtypedArray.toString()};
+const ${prod.name} = ${prod.toString()};
 const ScatterOp = ${JSON.stringify(ScatterOp)};
 ${runCpuRoutine.toString()}
 ${runSort.toString()}
