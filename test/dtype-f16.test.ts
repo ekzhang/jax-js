@@ -40,23 +40,6 @@ suite.each(devices)("device:%s", (device) => {
     expect(np.signbit(x).js()).toEqual([true, true, false, false]);
   });
 
-  test("nextafter() steps between adjacent f16 values", () => {
-    const tiny = 2 ** -24;
-    const x = np.array([1, 1, -1, -1, 0, -tiny, 0], { dtype: np.float16 });
-    const toward = np.array([2, 0, -2, 0, -1, 0, -0], { dtype: np.float16 });
-    const y = jit(np.nextafter)(x, toward);
-    expect(y.dtype).toBe(np.float16);
-    expect(y.js()).toEqual([
-      1 + 2 ** -10,
-      1 - 2 ** -11,
-      -1 - 2 ** -10,
-      -1 + 2 ** -11,
-      -tiny,
-      -0,
-      -0,
-    ]);
-  });
-
   test("jit of f16 calculation", () => {
     const f = jit((x: np.Array) => np.sum(x.ref.mul(x)));
     expect(f(np.arange(10).astype(np.float16))).toBeAllclose(285);

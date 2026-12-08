@@ -49,31 +49,6 @@ suite.each(devices)("device:%s", (device) => {
     expect(np.signbit(x).js()).toEqual([true, false]);
   });
 
-  test("nextafter() steps between adjacent f64 values", () => {
-    const tiny = Number.MIN_VALUE;
-    const x = np.array([1, 1, -1, -1, 0, -tiny, 0], { dtype: np.float64 });
-    const toward = np.array([2, 0, -2, 0, -1, 0, -0], { dtype: np.float64 });
-    const y = jit(np.nextafter)(x, toward);
-    expect(y.dtype).toBe(np.float64);
-    expect(y.js()).toEqual([
-      1 + 2 ** -52,
-      1 - 2 ** -53,
-      -1 - 2 ** -52,
-      -1 + 2 ** -53,
-      -tiny,
-      -0,
-      -0,
-    ]);
-  });
-
-  test("nextafter() steps at the promoted dtype", () => {
-    const x = np.array(1, { dtype: np.float32 });
-    const toward = np.array(2, { dtype: np.float64 });
-    const y = np.nextafter(x, toward);
-    expect(y.dtype).toBe(np.float64);
-    expect(y.js()).toBe(1 + 2 ** -52);
-  });
-
   test("jit of f64 calculation", () => {
     const f = jit((x: np.Array) => np.sum(x.ref.mul(x)));
     expect(f(np.arange(10).astype(np.float64))).toBeAllclose(285);

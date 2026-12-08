@@ -350,7 +350,7 @@ Most operations behave the same way as they do in JAX.
 | `ndarray`             | 🟢      | just `Array` in jax-js                  |
 | `ndim`                | 🟢      |                                         |
 | `negative`            | 🟢      |                                         |
-| `nextafter`           | 🟢      |                                         |
+| `nextafter`           | 🟡      | float32 stepping                        |
 | `nonzero`             | 🔴      |                                         |
 | `not_equal`           | 🟢      |                                         |
 | `ogrid`               | ⚪️      | Python-specific                         |

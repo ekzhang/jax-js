@@ -40,10 +40,6 @@ export function translateExp(
         else dty(cg, op, dtype).add();
       } else if (op === AluOp.Sub) {
         dty(cg, op, dtype).sub();
-      } else if (op === AluOp.Nextafter) {
-        if (dtype === DType.Float32) cg.call(funcs.nextafter);
-        else if (dtype === DType.Float64) cg.call(funcs.nextafter64);
-        else throw new UnsupportedOpError(op, dtype, "wasm");
       } else if (op === AluOp.Mul) {
         if (dtype === DType.Bool) cg.i32.and();
         else dty(cg, op, dtype).mul();

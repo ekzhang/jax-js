@@ -1,12 +1,6 @@
 // Shared codegen helpers for generating WGSL.
 
-import {
-  erfInvSrc,
-  erfSrc,
-  nextafterF16Src,
-  nextafterSrc,
-  threefrySrc,
-} from "./builtins";
+import { erfInvSrc, erfSrc, threefrySrc } from "./builtins";
 import { AluExp, AluGroup, AluOp, DType, isFloatDtype } from "../../alu";
 import { UnsupportedOpError } from "../../backend";
 import { floatLiteral, mapSetUnion, strip1 } from "../../utils";
@@ -67,11 +61,6 @@ export class WgslBuilder {
     }
     if (distinctOps.has(AluOp.ErfInv)) {
       this.emit(erfInvSrc);
-    }
-    const nextafterDtypes = distinctOps.get(AluOp.Nextafter);
-    if (nextafterDtypes) {
-      this.emit(nextafterSrc);
-      if (nextafterDtypes.has(DType.Float16)) this.emit(nextafterF16Src);
     }
     this.emit("");
   }
@@ -231,8 +220,6 @@ export class WgslExpCodegen {
       } else if (op === AluOp.Max) {
         if (dtype === DType.Bool) source = `(${a} || ${b})`;
         else source = `max(${strip1(a)}, ${strip1(b)})`;
-      } else if (op === AluOp.Nextafter) {
-        source = `nextafter_${dtypeToWgsl(dtype)}(${strip1(a)}, ${strip1(b)})`;
       } else if (op === AluOp.BitCombine) {
         if (arg === "and") source = `(${a} & ${b})`;
         else if (arg === "or") source = `(${a} | ${b})`;

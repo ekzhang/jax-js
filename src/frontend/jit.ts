@@ -583,7 +583,6 @@ const jitRules: { [P in Primitive]: JitRule<P> } = {
   [Primitive.Mod]: broadcastedJit(([a, b]) => AluExp.mod(a, b)),
   [Primitive.Min]: broadcastedJit(([a, b]) => AluExp.min(a, b)),
   [Primitive.Max]: broadcastedJit(([a, b]) => AluExp.max(a, b)),
-  [Primitive.Nextafter]: broadcastedJit(([a, b]) => AluExp.nextafter(a, b)),
   [Primitive.BitCombine]: broadcastedJit(([a, b], { op }) =>
     AluExp.bitCombine(a, b, op),
   ),
@@ -878,7 +877,6 @@ function splitGraphDataflow(backend: Backend, jaxpr: Jaxpr): Set<Var> {
           case Primitive.Mod:
           case Primitive.Min:
           case Primitive.Max:
-          case Primitive.Nextafter:
           case Primitive.BitCombine:
           case Primitive.BitShift: {
             const otherInput = nextEqn.inputs.find((v) => v !== outVar)!;

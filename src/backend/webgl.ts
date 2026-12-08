@@ -11,13 +11,7 @@ import {
 import { Routine } from "../routine";
 import { tuneNullopt } from "../tuner";
 import { DEBUG, floatLiteral, range, strip1 } from "../utils";
-import {
-  bitCountSrc,
-  erfInvSrc,
-  erfSrc,
-  nextafterSrc,
-  threefrySrc,
-} from "./webgl/builtins";
+import { bitCountSrc, erfInvSrc, erfSrc, threefrySrc } from "./webgl/builtins";
 
 /** Information about a compiled WebGL shader program. */
 interface ShaderInfo {
@@ -380,7 +374,6 @@ function generateShader(kernel: Kernel): ShaderInfo {
   const builtins = {
     erf: false,
     erfInv: false,
-    nextafter: false,
     bitCount: false,
     threefry: false,
   };
@@ -391,8 +384,6 @@ function generateShader(kernel: Kernel): ShaderInfo {
       builtins.erf = true;
     } else if (exp.op === AluOp.ErfInv) {
       builtins.erfInv = true;
-    } else if (exp.op === AluOp.Nextafter) {
-      builtins.nextafter = true;
     } else if (exp.op === AluOp.BitCount) {
       builtins.bitCount = true;
     } else if (exp.op === AluOp.Threefry2x32) {
@@ -445,7 +436,6 @@ function generateShader(kernel: Kernel): ShaderInfo {
   // Emit builtin functions
   if (builtins.erf) emit(erfSrc);
   if (builtins.erfInv) emit(erfInvSrc);
-  if (builtins.nextafter) emit(nextafterSrc);
   if (builtins.bitCount) emit(bitCountSrc);
   if (builtins.threefry) emit(threefrySrc);
 
@@ -693,8 +683,6 @@ function generateExpression(
       } else if (op === AluOp.Max) {
         if (dtype === DType.Bool) source = `(${a} || ${b})`;
         else source = `max(${a}, ${b})`;
-      } else if (op === AluOp.Nextafter) {
-        source = `nextafter_f32(${strip1(a)}, ${strip1(b)})`;
       } else if (op === AluOp.BitCombine) {
         let infix = arg === "and" ? "&" : arg === "or" ? "|" : "^";
         if (dtype === DType.Bool) infix = infix + infix;

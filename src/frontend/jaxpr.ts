@@ -814,7 +814,6 @@ export const abstractEvalRules: { [P in Primitive]: AbstractEvalRule<P> } = {
   [Primitive.Mod]: binopAbstractEval,
   [Primitive.Min]: binopAbstractEval,
   [Primitive.Max]: binopAbstractEval,
-  [Primitive.Nextafter]: binopAbstractEval,
   [Primitive.BitCombine]([x, y]: ShapedArray[]) {
     const aval = promoteAvals(x, y);
     if (isFloatDtype(aval.dtype))

@@ -7,7 +7,6 @@ import {
   wasm_erfc,
   wasm_exp,
   wasm_log,
-  wasm_nextafter,
   wasm_sin,
   wasm_threefry2x32,
 } from "./builtins";
@@ -356,10 +355,6 @@ export function codegenWasm(kernel: Kernel): WasmCodegenResult {
   if (distinctOps.has(AluOp.Erf)) funcs.erf = wasm_erf(cg, funcs.exp);
   if (distinctOps.has(AluOp.Erfc)) funcs.erfc = wasm_erfc(cg, funcs.exp);
   if (distinctOps.has(AluOp.ErfInv)) funcs.erfInv = wasm_erf_inv(cg, funcs.log);
-  if (distinctOps.get(AluOp.Nextafter)?.has(DType.Float32))
-    funcs.nextafter = wasm_nextafter(cg);
-  if (distinctOps.get(AluOp.Nextafter)?.has(DType.Float64))
-    funcs.nextafter64 = wasm_nextafter(cg, true);
   if (distinctOps.has(AluOp.Threefry2x32))
     funcs.threefry2x32 = wasm_threefry2x32(cg);
 

@@ -217,7 +217,6 @@ const jvpRules: { [P in Primitive]: JvpRule<P> } = {
     const [wx, wy] = tieWeights(less(x.ref, y.ref), tie, dx.dtype);
     return [[max(x, y)], [dx.mul(wx).add(dy.mul(wy))]];
   },
-  [Primitive.Nextafter]: zeroTangentsJvp(Primitive.Nextafter),
   [Primitive.BitCombine]: zeroTangentsJvp(Primitive.BitCombine),
   [Primitive.BitShift]: zeroTangentsJvp(Primitive.BitShift),
   [Primitive.BitCount]: zeroTangentsJvp(Primitive.BitCount),

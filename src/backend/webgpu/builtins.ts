@@ -98,32 +98,3 @@ fn erfinv(x: f32) -> f32 {
   }
   return bitcast<f32>(sign_bit | bitcast<u32>(result));
 }`;
-
-// Compare encodings so subnormals and signed zeros never enter float arithmetic.
-export const nextafterSrc = `
-fn nextafter_bits(x: u32, y: u32, sign_mask: u32, inf_bits: u32, nan_bits: u32) -> u32 {
-  let x_magnitude = x & (sign_mask - 1u);
-  let y_magnitude = y & (sign_mask - 1u);
-  if (x_magnitude > inf_bits || y_magnitude > inf_bits) {
-    return nan_bits;
-  }
-  if (x == y || (x_magnitude | y_magnitude) == 0u) {
-    return y;
-  }
-  if (x_magnitude == 0u) {
-    return (y & sign_mask) | 1u;
-  }
-  let away = ((x ^ y) & sign_mask) == 0u && x_magnitude < y_magnitude;
-  return select(x - 1u, x + 1u, away);
-}
-
-fn nextafter_f32(x: f32, y: f32) -> f32 {
-  return bitcast<f32>(nextafter_bits(bitcast<u32>(x), bitcast<u32>(y), 0x80000000u, 0x7f800000u, 0x7fc00000u));
-}`;
-
-export const nextafterF16Src = `
-fn nextafter_f16(x: f16, y: f16) -> f16 {
-  let x_bits = bitcast<u32>(vec2<f16>(x, 0.0h));
-  let y_bits = bitcast<u32>(vec2<f16>(y, 0.0h));
-  return bitcast<vec2<f16>>(nextafter_bits(x_bits, y_bits, 0x8000u, 0x7c00u, 0x7e00u)).x;
-}`;

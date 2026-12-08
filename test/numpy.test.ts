@@ -3036,14 +3036,23 @@ suite.each(devices)("device:%s", (device) => {
 
   suite("jax.numpy.nextafter()", () => {
     test("steps one float32 toward broadcast targets under jit", () => {
-      const x = np.array([[-1], [1]], { dtype: np.int32 });
-      const toward = np.array([-2, -1, 1, 2], { dtype: np.int32 });
+      const x = np.array([[-1], [1]], { dtype: np.float32 });
+      const toward = np.array([-2, -1, 1, 2]);
       const y = jit(np.nextafter)(x, toward);
       expect(y.dtype).toBe(np.float32);
       expect(y.js()).toEqual([
         [-1 - 2 ** -23, -1, -1 + 2 ** -24, -1 + 2 ** -24],
         [1 - 2 ** -24, 1 - 2 ** -24, 1, 1 + 2 ** -23],
       ]);
+    });
+
+    test("rejects other input dtypes", () => {
+      expect(() => np.nextafter(np.array(1, { dtype: np.int32 }), 2)).toThrow(
+        "both inputs must be float32",
+      );
+      expect(() => np.nextafter(1, np.array(2, { dtype: np.int32 }))).toThrow(
+        "both inputs must be float32",
+      );
     });
 
     test("preserves signed zeros and steps through subnormals", () => {
