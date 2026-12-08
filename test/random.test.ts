@@ -9,6 +9,8 @@ import {
 } from "@jax-js/jax";
 import { beforeEach, expect, suite, test } from "vitest";
 
+import { hasStrictNumerics } from "./setup";
+
 const devicesAvailable = await init();
 
 suite.each(devices)("device:%s", (device) => {
@@ -125,6 +127,89 @@ suite.each(devices)("device:%s", (device) => {
       expect(samples.dtype).toBe(np.float32);
       // sqrt(2) * erfInv(1 - 2^-24), computed with mpmath.
       expect(samples).toBeAllclose([-5.419983174916868, 5.419983174916868]);
+    });
+
+    suite("truncated normal distribution", () => {
+      test("samples within the bounds with the expected moments", () => {
+        const count = 8000;
+        const samples: number[] = random
+          .truncatedNormal(random.key(123), -2, 2, [count])
+          .js();
+        expect(samples.every((x) => -2 < x && x < 2)).toBe(true);
+        const mean = samples.reduce((sum, x) => sum + x, 0) / count;
+        const meanSquare = samples.reduce((sum, x) => sum + x ** 2, 0) / count;
+        expect(mean).toBeWithinRange(-0.04, 0.04);
+        expect(meanSquare).toBeWithinRange(0.73, 0.82); // Expected ≈ 0.774.
+      });
+
+      test("samples per-lane bounds under jit and vmap", () => {
+        const sample = jit(
+          vmap((key: np.Array, lower: np.Array, upper: np.Array) =>
+            random.truncatedNormal(key, lower, upper, [256]),
+          ),
+        );
+        const bounds = [
+          [-2, -1],
+          [1, 2],
+          [0, 1],
+        ];
+        const draws = sample(
+          random.split(random.key(20), 3),
+          np.array(bounds.map(([lower]) => [lower])),
+          np.array(bounds.map(([, upper]) => [upper])),
+        );
+        expect(draws.shape).toEqual([3, 256]);
+        expect(draws.dtype).toBe(np.float32);
+        const means = [-1.383, 1.383, 0.46];
+        const samples: number[][] = draws.js();
+        for (const [i, row] of samples.entries()) {
+          const [lower, upper] = bounds[i];
+          expect(row.every((x) => lower < x && x < upper)).toBe(true);
+          const mean = row.reduce((sum, x) => sum + x, 0) / row.length;
+          expect(mean).toBeWithinRange(means[i] - 0.07, means[i] + 0.07);
+        }
+      });
+
+      test("infers the shape by broadcasting both bounds", () => {
+        const lower = [-2, -1];
+        const upper = [0, 1, 2];
+        const draws = random.truncatedNormal(
+          random.key(12),
+          np.array(lower.map((x) => [x])),
+          np.array(upper),
+        );
+        expect(draws.shape).toEqual([2, 3]);
+        const samples: number[][] = draws.js();
+        expect(
+          samples.every((row, i) =>
+            row.every((x, j) => lower[i] < x && x < upper[j]),
+          ),
+        ).toBe(true);
+      });
+
+      if (hasStrictNumerics(device)) {
+        test("returns NaN when a bound is invalid or no float32 is inside", () => {
+          const values = random.truncatedNormal(
+            random.key(12),
+            np.array([1, 1, 2, NaN]),
+            np.array([1 + 2 ** -23, 1 + 2 ** -22, 1, 2]),
+          );
+          expect(values.js()).toEqual([NaN, 1 + 2 ** -23, NaN, NaN]);
+        });
+
+        test("supports infinite bounds", () => {
+          const positive: number[] = random
+            .truncatedNormal(random.key(12), 0, Infinity, [128])
+            .js();
+          expect(positive.every((x) => Number.isFinite(x) && x > 0)).toBe(true);
+          const unbounded: number[] = random
+            .truncatedNormal(random.key(12), -Infinity, Infinity, [128])
+            .js();
+          expect(unbounded.every(Number.isFinite)).toBe(true);
+          expect(unbounded.some((x) => x < 0)).toBe(true);
+          expect(unbounded.some((x) => x > 0)).toBe(true);
+        });
+      }
     });
 
     test("bernoulli distribution", () => {
