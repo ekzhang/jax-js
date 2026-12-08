@@ -606,7 +606,7 @@ bitwise-identical JAX algorithms (e.g., normal via Box-Muller).
 | `rayleigh`             | 🟢      |                         |
 | `t`                    | 🟠      |                         |
 | `triangular`           | 🟢      |                         |
-| `truncated_normal`     | 🟠      |                         |
+| `truncated_normal`     | 🟢      |                         |
 | `uniform`              | 🟢      |                         |
 | `wald`                 | 🟠      |                         |
 | `weibull_min`          | 🟢      |                         |

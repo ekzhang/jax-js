@@ -5,7 +5,7 @@ import * as core from "../frontend/core";
 import { bitcast, randomBits } from "../frontend/core";
 import { jit } from "../frontend/jaxpr";
 import { checkAxis, deepEqual, generalBroadcast } from "../utils";
-import { erfInv, topK } from "./lax";
+import { erf, erfInv, topK } from "./lax";
 import {
   absolute,
   argmax,
@@ -14,6 +14,7 @@ import {
   Array,
   ArrayLike,
   broadcastShapes,
+  clip,
   DType,
   einsum,
   exp,
@@ -655,6 +656,57 @@ export const triangular = jit(
     return where(cond, lower, upper);
   },
   { staticArgnums: [4] },
+);
+
+/** Step a float32 bound toward the interior of the interval. */
+function stepFloat32(x: Array, direction: 1 | -1): Array {
+  const zeroNeighbor = array(direction === 1 ? 1 : -0x7fffffff, {
+    dtype: DType.Int32,
+    device: x.device,
+  });
+  const bits = x.view(DType.Int32);
+  const isZero = bits.ref.mul(2).equal(0);
+  const step = where(bits.ref.less(0), -direction, direction);
+  return where(isZero, zeroNeighbor, bits.add(step)).view(DType.Float32);
+}
+
+/**
+ * @function
+ * Sample a float32 standard normal conditioned on `lower < x < upper`.
+ * Omit `shape` to broadcast the bounds, or specify a shape they broadcast to.
+ * Bounds are converted to float32. Returns NaN where they enclose no
+ * representable value. Float32 CDF rounding can collapse very narrow or
+ * far-tail intervals.
+ */
+export const truncatedNormal = jit(
+  function truncatedNormal(
+    key: Array,
+    lower: ArrayLike,
+    upper: ArrayLike,
+    shape?: number[],
+  ): Array {
+    const lo = fudgeArray(lower).astype(DType.Float32);
+    const hi = fudgeArray(upper).astype(DType.Float32);
+    const boundsShape = broadcastShapes(lo.shape, hi.shape);
+    shape ??= boundsShape;
+    if (!deepEqual(broadcastShapes(shape, boundsShape), shape)) {
+      throw new Error(
+        `truncatedNormal: bounds cannot broadcast to shape [${shape}]`,
+      );
+    }
+
+    const a = erf(lo.ref.mul(Math.SQRT1_2));
+    const b = erf(hi.ref.mul(Math.SQRT1_2));
+    const u = uniform(key, shape).mul(b.sub(a.ref)).add(a);
+    const sample = erfInv(clip(u, -1 + 2 ** -24, 1 - 2 ** -24)).mul(Math.SQRT2);
+
+    const ordered = lo.ref.less(hi.ref);
+    const min = stepFloat32(lo, 1);
+    const max = stepFloat32(hi, -1);
+    const valid = ordered.mul(min.ref.lessEqual(max.ref));
+    return where(valid, clip(sample, min, max), NaN);
+  },
+  { staticArgnums: [3] },
 );
 
 /**
