@@ -42,6 +42,45 @@ suite("CodeGenerator", () => {
     expect(add(1e-15, 2e-15)).toBeCloseTo(3e-15, 25);
   });
 
+  test("reinterprets f64 exponent bits through i64", async () => {
+    const cg = new CodeGenerator();
+    const fromExponent = cg.function([cg.i32], [cg.f64], () => {
+      cg.local.get(0);
+      cg.i64.extend_i32_s();
+      cg.i64.const(-1023n);
+      cg.i64.sub();
+      cg.i64.const(52n);
+      cg.i64.shl();
+      cg.f64.reinterpret_i64();
+    });
+    const toExponent = cg.function([cg.f64], [cg.i32], () => {
+      cg.local.get(0);
+      cg.i64.reinterpret_f64();
+      cg.i64.const(52n);
+      cg.i64.shr_u();
+      cg.i32.wrap_i64();
+    });
+    const negativeZero = cg.function([], [cg.f64], () => {
+      cg.i64.const(0x8000000000000000n);
+      cg.f64.reinterpret_i64();
+    });
+    cg.export(fromExponent, "fromExponent");
+    cg.export(toExponent, "toExponent");
+    cg.export(negativeZero, "negativeZero");
+
+    const { instance } = await WebAssembly.instantiate(cg.finish());
+    const wasm = instance.exports as {
+      fromExponent(exponent: number): number;
+      toExponent(value: number): number;
+      negativeZero(): number;
+    };
+    expect(wasm.fromExponent(-1022)).toBe(2 ** -1022);
+    expect(wasm.fromExponent(1023)).toBe(2 ** 1023);
+    expect(wasm.toExponent(2 ** 1023)).toBe(2046);
+    expect(wasm.negativeZero()).toBe(-0);
+    expect(wasm.toExponent(-0)).toBe(2048);
+  });
+
   test("assembles recursive factorial", async () => {
     const cg = new CodeGenerator();
 

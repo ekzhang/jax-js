@@ -35,6 +35,23 @@ function encodeSigned(n: number): number[] {
   return out;
 }
 
+function encodeSigned64(value: bigint): number[] {
+  const out: number[] = [];
+  let n = BigInt.asIntN(64, value);
+  while (true) {
+    const byte = Number(n & 0x7fn);
+    n >>= 7n;
+    if (
+      (n === 0n && (byte & 0x40) === 0) ||
+      (n === -1n && (byte & 0x40) !== 0)
+    ) {
+      out.push(byte);
+      return out;
+    }
+    out.push(byte | 0x80);
+  }
+}
+
 function encodeUnsigned(n: number): number[] {
   const out: number[] = [];
   do {
@@ -155,7 +172,6 @@ class Memory {
 // CodeGenerator class
 ////////////////////////////////////////
 
-// I32, F32, V128, Void, I32x4, F32x4
 interface Type {
   typeId: number;
   name: string;
@@ -165,6 +181,7 @@ interface Type {
 export class CodeGenerator {
   local: Local;
   i32: I32;
+  i64: I64;
   f32: F32;
   f64: F64;
   v128: V128;
@@ -184,6 +201,7 @@ export class CodeGenerator {
   constructor() {
     this.local = new Local(this);
     this.i32 = new I32(this);
+    this.i64 = new I64(this);
     this.f32 = new F32(this);
     this.f64 = new F64(this);
     this.v128 = new V128(this);
@@ -561,7 +579,7 @@ class Local {
   }
 }
 
-type TypeSpec = "i32" | "f32" | "f64";
+type TypeSpec = "i32" | "i64" | "f32" | "f64";
 
 function UNARY_OP(
   op: string,
@@ -688,6 +706,7 @@ class I32 implements Type {
   eqz = UNARY_OP("eqz", 0x45, "i32", "i32");
   eq = BINARY_OP("eq", 0x46, "i32", "i32", "i32");
   ne = BINARY_OP("ne", 0x47, "i32", "i32", "i32");
+  wrap_i64 = UNARY_OP("wrap_i64", 0xa7, "i64", "i32");
   trunc_f32_s = UNARY_OP("trunc_f32_s", 0xa8, "f32", "i32");
   trunc_f32_u = UNARY_OP("trunc_f32_u", 0xa9, "f32", "i32");
   trunc_f64_s = UNARY_OP("trunc_f64_s", 0xaa, "f64", "i32");
@@ -706,6 +725,33 @@ class I32 implements Type {
   trunc_sat_f32_u = UNARY_OP("trunc_sat_f32_u", [0xfc, 0x01], "f32", "i32");
   trunc_sat_f64_s = UNARY_OP("trunc_sat_f64_s", [0xfc, 0x02], "f64", "i32");
   trunc_sat_f64_u = UNARY_OP("trunc_sat_f64_u", [0xfc, 0x03], "f64", "i32");
+}
+
+////////////////////////////////////////
+// I64 class
+////////////////////////////////////////
+
+class I64 implements Type {
+  constructor(readonly cg: CodeGenerator) {}
+  get typeId(): number {
+    return 0x7e;
+  }
+  get name(): string {
+    return "i64";
+  }
+
+  const(i: bigint) {
+    this.cg._emit(0x42);
+    this.cg._emit(encodeSigned64(i));
+    this.cg._push(this);
+  }
+
+  sub = BINARY_OP("sub", 0x7d, "i64", "i64", "i64");
+  shl = BINARY_OP("shl", 0x86, "i64", "i64", "i64");
+  shr_u = BINARY_OP("shr_u", 0x88, "i64", "i64", "i64");
+  extend_i32_s = UNARY_OP("extend_i32_s", 0xac, "i32", "i64");
+  extend_i32_u = UNARY_OP("extend_i32_u", 0xad, "i32", "i64");
+  reinterpret_f64 = UNARY_OP("reinterpret_f64", 0xbd, "f64", "i64");
 }
 
 ////////////////////////////////////////
@@ -809,6 +855,7 @@ class F64 implements Type {
   convert_i32_s = UNARY_OP("convert_i32_s", 0xb7, "i32", "f64");
   convert_i32_u = UNARY_OP("convert_i32_u", 0xb8, "i32", "f64");
   promote_f32 = UNARY_OP("promote_f32", 0xbb, "f32", "f64");
+  reinterpret_i64 = UNARY_OP("reinterpret_i64", 0xbf, "i64", "f64");
 }
 
 ////////////////////////////////////////

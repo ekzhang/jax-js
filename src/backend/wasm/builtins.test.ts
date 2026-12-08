@@ -39,6 +39,15 @@ test("wasm_exp has relative error < 2e-7", async () => {
   expect(exp(Infinity)).toBe(Infinity);
   expect(exp(-Infinity)).toBe(0);
   expect(exp(NaN)).toBeNaN();
+
+  // Check representable results near overflow and through the subnormal range.
+  for (const x of [88.5, -90, -103.5, -104]) {
+    expect(exp(x)).toBe(Math.fround(Math.exp(x)));
+  }
+  for (const x of [-80, -60.75, 32, 60.75, 80]) {
+    const expected = Math.exp(x);
+    expect(Math.abs(exp(x) - expected) / expected).toBeLessThan(2e-7);
+  }
 });
 
 test("wasm_log has relative error < 5e-7", async () => {
@@ -59,8 +68,14 @@ test("wasm_log has relative error < 5e-7", async () => {
   // Test edge cases: log(x < 0) should return NaN
   expect(log(-1)).toBeNaN();
   expect(log(0)).toBe(-Infinity);
+  expect(log(-0)).toBe(-Infinity);
   expect(log(Infinity)).toBe(Infinity);
   expect(log(NaN)).toBeNaN();
+
+  for (const x of [1 - 2 ** -24, 1 + 2 ** -23, 2 ** -149, 2 ** -130]) {
+    const expected = Math.log(x);
+    expect(Math.abs(log(x) - expected) / Math.abs(expected)).toBeLessThan(2e-7);
+  }
 });
 
 test("wasm_sin has absolute error < 5e-7", async () => {
