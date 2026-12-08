@@ -605,6 +605,7 @@ const jitRules: { [P in Primitive]: JitRule<P> } = {
   [Primitive.Log]: unopJit(AluExp.log),
   [Primitive.Erf]: unopJit(AluExp.erf),
   [Primitive.Erfc]: unopJit(AluExp.erfc),
+  [Primitive.ErfInv]: unopJit(AluExp.erfInv),
   [Primitive.Sqrt]: unopJit(AluExp.sqrt),
   [Primitive.Reduce]([a], [as], { op, axis }) {
     const keptAxes: number[] = [];
@@ -863,6 +864,7 @@ function splitGraphDataflow(backend: Backend, jaxpr: Jaxpr): Set<Var> {
           case Primitive.Log:
           case Primitive.Erf:
           case Primitive.Erfc:
+          case Primitive.ErfInv:
           case Primitive.Sqrt:
             head = usages[0];
             continue;

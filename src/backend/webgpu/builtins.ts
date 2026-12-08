@@ -1,3 +1,12 @@
+import { erfCoeffs, erfInvCoeffs } from "../../alu";
+import { floatLiteral } from "../../utils";
+
+function horner(variable: string, coeffs: number[]): string {
+  return coeffs
+    .map(floatLiteral)
+    .reduceRight((p, c) => `fma(${p}, ${variable}, ${c})`);
+}
+
 // Port of the JavaScript `threefry2x32()` function, see alu.ts for details.
 export const threefrySrc = `
 fn threefry2x32(key: vec2<u32>, ctr: vec2<u32>) -> vec2<u32> {
@@ -48,20 +57,44 @@ fn threefry2x32(key: vec2<u32>, ctr: vec2<u32>) -> vec2<u32> {
 
 // Port of the JavaScript `erf()` and `erfc()` functions, see alu.ts for details.
 export const erfSrc = `
-const _erf_p: f32 = 0.3275911;
-const _erf_a1: f32 = 0.254829592;
-const _erf_a2: f32 = -0.284496736;
-const _erf_a3: f32 = 1.421413741;
-const _erf_a4: f32 = -1.453152027;
-const _erf_a5: f32 = 1.061405429;
 fn erf(x: f32) -> f32 {
-  let t = 1.0 / (1.0 + _erf_p * abs(x));
-  let P_t = fma(fma(fma(fma(_erf_a5, t, _erf_a4), t, _erf_a3), t, _erf_a2), t, _erf_a1) * t;
+  let t = 1.0 / (1.0 + ${floatLiteral(erfCoeffs.p)} * abs(x));
+  let P_t = ${horner("t", erfCoeffs.poly)} * t;
   return sign(x) * (1.0 - P_t * exp(-x * x));
 }
 fn erfc(x: f32) -> f32 {
-  let t = 1.0 / (1.0 + _erf_p * abs(x));
-  let P_t = fma(fma(fma(fma(_erf_a5, t, _erf_a4), t, _erf_a3), t, _erf_a2), t, _erf_a1) * t;
+  let t = 1.0 / (1.0 + ${floatLiteral(erfCoeffs.p)} * abs(x));
+  let P_t = ${horner("t", erfCoeffs.poly)} * t;
   let E = P_t * exp(-x * x);
   return select(2.0 - E, E, x >= 0.0);
+}`;
+
+// Port of AS 241. The far-tail region is beyond the largest float32 input below 1.
+export const erfInvSrc = `
+fn erfinv(x: f32) -> f32 {
+  let bits = bitcast<u32>(x);
+  let magnitude = bits & 0x7fffffffu;
+  let sign_bit = bits & 0x80000000u;
+  if (magnitude > 0x3f800000u) {
+    return nan();
+  }
+  if (magnitude == 0x3f800000u) {
+    return bitcast<f32>(sign_bit | 0x7f800000u);
+  }
+
+  let abs_x = bitcast<f32>(magnitude);
+  var result: f32;
+  if (abs_x < 0.85) {
+    let q = 0.5 * abs_x;
+    let r = 0.180625 - q * q;
+    let numerator = ${horner("r", erfInvCoeffs.center.numer)};
+    let denominator = ${horner("r", erfInvCoeffs.center.denom)};
+    result = abs_x * ((numerator / denominator) * ${Math.SQRT1_2 / 2});
+  } else {
+    let r = sqrt(-log(0.5 * (1.0 - abs_x))) - 1.6;
+    let numerator = ${horner("r", erfInvCoeffs.tail.numer)};
+    let denominator = ${horner("r", erfInvCoeffs.tail.denom)};
+    result = (numerator / denominator) * ${Math.SQRT1_2};
+  }
+  return bitcast<f32>(sign_bit | bitcast<u32>(result));
 }`;

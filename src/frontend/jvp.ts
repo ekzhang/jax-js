@@ -25,6 +25,7 @@ import {
   equal,
   erf,
   erfc,
+  erfInv,
   exp,
   flattenFun,
   flattenFunWithAux,
@@ -279,6 +280,11 @@ const jvpRules: { [P in Primitive]: JvpRule<P> } = {
     const coeff = -2 / Math.sqrt(Math.PI);
     const expTerm = exp(neg(x.ref.mul(x.ref)));
     return [[erfc(x)], [expTerm.mul(coeff).mul(dx)]];
+  },
+  [Primitive.ErfInv]([x], [dx]) {
+    const y = erfInv(x);
+    const slope = exp(y.ref.mul(y.ref)).mul(Math.sqrt(Math.PI) / 2);
+    return [[y], [slope.mul(dx)]];
   },
   [Primitive.Sqrt]([x], [dx]) {
     // d(sqrt(x)) = 1/(2*sqrt(x)) * dx

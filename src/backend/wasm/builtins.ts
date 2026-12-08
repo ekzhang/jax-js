@@ -1,6 +1,7 @@
 // Complex primitives that need to be implemented in software.
 
 import { CodeGenerator } from "./wasmblr";
+import { erfCoeffs, erfInvCoeffs } from "../../alu";
 
 type WasmFloat = CodeGenerator["f32"] | CodeGenerator["f64"];
 
@@ -539,25 +540,17 @@ function _erfapprox(cg: CodeGenerator, exp_func: number) {
 
   cg.local.set(x);
 
-  // Coefficients
-  const p = 0.3275911;
-  const a1 = 0.254829592;
-  const a2 = -0.284496736;
-  const a3 = 1.421413741;
-  const a4 = -1.453152027;
-  const a5 = 1.061405429;
-
   // t = 1 / (1 + p * x)
   cg.f32.const(1.0);
   cg.f32.const(1.0);
-  cg.f32.const(p);
+  cg.f32.const(erfCoeffs.p);
   cg.local.get(x);
   cg.f32.mul();
   cg.f32.add();
   cg.f32.div();
   cg.local.set(t);
 
-  _poly(cg, t, [0, a1, a2, a3, a4, a5]);
+  _poly(cg, t, [0, ...erfCoeffs.poly]);
 
   // Multiply by exp(-x^2)
   cg.local.get(x);
@@ -604,6 +597,85 @@ export function wasm_erfc(cg: CodeGenerator, exp: number): number {
     cg.f32.const(0.0);
     cg.f32.lt();
     cg.select();
+  });
+}
+
+/** Approximate erf^{-1}(x) using Wichura's Algorithm AS 241. */
+export function wasm_erf_inv(cg: CodeGenerator, log: number): number {
+  return cg.function([cg.f32], [cg.f32], () => {
+    const magnitude = cg.local.declare(cg.f32);
+    const r = cg.local.declare(cg.f32);
+
+    cg.local.get(0);
+    cg.f32.abs();
+    cg.local.tee(magnitude);
+    cg.f32.const(0.85);
+    cg.f32.lt();
+    cg.if(cg.void);
+    {
+      // Evaluate the central region using x/2 directly, without forming a CDF.
+      cg.f32.const(0.180625);
+      cg.local.get(0);
+      cg.f32.const(0.5);
+      cg.f32.mul();
+      cg.local.tee(r);
+      cg.local.get(r);
+      cg.f32.mul();
+      cg.f32.sub();
+      cg.local.set(r);
+      _poly(cg, r, erfInvCoeffs.center.numer);
+      _poly(cg, r, erfInvCoeffs.center.denom);
+      cg.f32.div();
+      cg.f32.const(Math.SQRT1_2 / 2);
+      cg.f32.mul();
+      cg.local.get(0);
+      cg.f32.mul();
+      cg.return();
+    }
+    cg.end();
+
+    cg.local.get(magnitude);
+    cg.f32.const(1);
+    cg.f32.lt();
+    cg.i32.eqz();
+    cg.if(cg.void);
+    {
+      cg.local.get(magnitude);
+      cg.f32.const(1);
+      cg.f32.eq();
+      cg.if(cg.f32);
+      cg.f32.const(Infinity);
+      cg.local.get(0);
+      cg.f32.copysign();
+      cg.else();
+      cg.f32.const(NaN);
+      cg.end();
+      cg.return();
+    }
+    cg.end();
+
+    // Reflect to the smaller tail probability to avoid cancellation near ±1.
+    cg.f32.const(1);
+    cg.local.get(magnitude);
+    cg.f32.sub();
+    cg.f32.const(0.5);
+    cg.f32.mul();
+    cg.call(log);
+    cg.f32.neg();
+    cg.f32.sqrt();
+
+    // The square root is below 5 for every float32 input in the open domain.
+    cg.f32.const(1.6);
+    cg.f32.sub();
+    cg.local.set(r);
+    _poly(cg, r, erfInvCoeffs.tail.numer);
+    _poly(cg, r, erfInvCoeffs.tail.denom);
+    cg.f32.div();
+
+    cg.f32.const(Math.SQRT1_2);
+    cg.f32.mul();
+    cg.local.get(0);
+    cg.f32.copysign();
   });
 }
 

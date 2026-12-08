@@ -289,6 +289,7 @@ const vmapRules: Partial<{ [P in Primitive]: VmapRule<P> }> = {
   [Primitive.Log]: unopBatcher(Primitive.Log),
   [Primitive.Erf]: unopBatcher(Primitive.Erf),
   [Primitive.Erfc]: unopBatcher(Primitive.Erfc),
+  [Primitive.ErfInv]: unopBatcher(Primitive.ErfInv),
   [Primitive.Sqrt]: unopBatcher(Primitive.Sqrt),
   [Primitive.Reduce](axisSize, [x], [xBdim], { op, axis }) {
     assertNonNull(xBdim);

@@ -5,7 +5,7 @@ import * as core from "../frontend/core";
 import { bitcast, randomBits } from "../frontend/core";
 import { jit } from "../frontend/jaxpr";
 import { checkAxis, deepEqual, generalBroadcast } from "../utils";
-import { topK } from "./lax";
+import { erfInv, topK } from "./lax";
 import {
   absolute,
   argmax,
@@ -14,7 +14,6 @@ import {
   Array,
   ArrayLike,
   broadcastShapes,
-  cos,
   DType,
   einsum,
   exp,
@@ -22,6 +21,7 @@ import {
   log,
   log1p,
   negative,
+  rightShift,
   sign,
   sqrt,
   stack,
@@ -504,22 +504,16 @@ export const multivariateNormal = jit(
  * @function
  * Sample random values according to `p(x) = 1/sqrt(2pi) * exp(-x^2/2)`.
  *
- * Unlike JAX, this uses the Box-Muller transform. JAX uses the erf_inv primitive instead and
- * directly inverts the CDF, but we don't have support for that yet. Outputs will not be
- * bitwise identical to JAX.
+ * Uses the inverse CDF with 24-bit midpoint uniforms.
  */
 export const normal = jit(
   function normal(key: Array, shape: number[] = []): Array {
-    // Box-Muller transform:
-    //   z0 = sqrt(-2 * log(u1)) * cos(2pi * u2)
-    //   z1 = sqrt(-2 * log(u1)) * sin(2pi * u2)
-    // We only use z0 for simplicity.
-    const [k1, k2] = split(key, 2);
-    const u1 = uniform(k1, shape);
-    const u2 = uniform(k2, shape);
-    const radius = sqrt(log1p(negative(u1)).mul(-2)); // taking 1-u1 to avoid log(0)
-    const theta = u2.mul(2 * Math.PI);
-    return radius.mul(cos(theta)) as Array;
+    const shift = array(8, { dtype: DType.Uint32, device: key.device });
+    const k = rightShift(bits(key, shape), shift).astype(DType.Float32);
+    // Centers of 2^24 equal bins in [-1, 1]. The grid is exactly
+    // representable in float32 and excludes the singularities at ±1.
+    const u = k.mul(2 ** -23).sub(1 - 2 ** -24);
+    return erfInv(u).mul(Math.SQRT2);
   },
   { staticArgnums: [1] },
 );

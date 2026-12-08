@@ -11,7 +11,7 @@ import {
 import { Routine } from "../routine";
 import { tuneNullopt } from "../tuner";
 import { DEBUG, floatLiteral, range, strip1 } from "../utils";
-import { bitCountSrc, erfSrc, threefrySrc } from "./webgl/builtins";
+import { bitCountSrc, erfInvSrc, erfSrc, threefrySrc } from "./webgl/builtins";
 
 /** Information about a compiled WebGL shader program. */
 interface ShaderInfo {
@@ -371,12 +371,19 @@ function generateShader(kernel: Kernel): ShaderInfo {
 
   // Collect input dtypes from GlobalIndex operations and detect builtins needed
   const inputDtypes: DType[] = Array(nargs).fill(DType.Float32);
-  const builtins = { erf: false, bitCount: false, threefry: false };
+  const builtins = {
+    erf: false,
+    erfInv: false,
+    bitCount: false,
+    threefry: false,
+  };
   const collectInfo = (exp: AluExp) => {
     if (exp.op === AluOp.GlobalIndex) {
       inputDtypes[exp.arg[0]] = exp.dtype;
     } else if (exp.op === AluOp.Erf || exp.op === AluOp.Erfc) {
       builtins.erf = true;
+    } else if (exp.op === AluOp.ErfInv) {
+      builtins.erfInv = true;
     } else if (exp.op === AluOp.BitCount) {
       builtins.bitCount = true;
     } else if (exp.op === AluOp.Threefry2x32) {
@@ -428,6 +435,7 @@ function generateShader(kernel: Kernel): ShaderInfo {
 
   // Emit builtin functions
   if (builtins.erf) emit(erfSrc);
+  if (builtins.erfInv) emit(erfInvSrc);
   if (builtins.bitCount) emit(bitCountSrc);
   if (builtins.threefry) emit(threefrySrc);
 
@@ -704,6 +712,7 @@ function generateExpression(
       else if (op === AluOp.Log) source = `log(${strip1(a)})`;
       else if (op === AluOp.Erf) source = `erf(${strip1(a)})`;
       else if (op === AluOp.Erfc) source = `erfc(${strip1(a)})`;
+      else if (op === AluOp.ErfInv) source = `erfinv(${strip1(a)})`;
       else if (op === AluOp.Sqrt) source = `sqrt(${strip1(a)})`;
       else if (op === AluOp.Floor) source = `floor(${strip1(a)})`;
       else if (op === AluOp.Ceil) source = `ceil(${strip1(a)})`;

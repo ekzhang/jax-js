@@ -1,6 +1,6 @@
 // Shared codegen helpers for generating WGSL.
 
-import { erfSrc, threefrySrc } from "./builtins";
+import { erfInvSrc, erfSrc, threefrySrc } from "./builtins";
 import { AluExp, AluGroup, AluOp, DType, isFloatDtype } from "../../alu";
 import { UnsupportedOpError } from "../../backend";
 import { floatLiteral, mapSetUnion, strip1 } from "../../utils";
@@ -58,6 +58,9 @@ export class WgslBuilder {
     }
     if (distinctOps.has(AluOp.Erf) || distinctOps.has(AluOp.Erfc)) {
       this.emit(erfSrc);
+    }
+    if (distinctOps.has(AluOp.ErfInv)) {
+      this.emit(erfInvSrc);
     }
     this.emit("");
   }
@@ -252,8 +255,8 @@ export class WgslExpCodegen {
         else if (op === AluOp.Atan) source = `atan(${strip1(a)})`;
         else if (op === AluOp.Exp) source = `exp(${strip1(a)})`;
         else if (op === AluOp.Log) source = `log(${strip1(a)})`;
-        else if (op === AluOp.Erf || op === AluOp.Erfc) {
-          const funcName = op === AluOp.Erf ? "erf" : "erfc";
+        else if (op === AluOp.Erf || op === AluOp.Erfc || op === AluOp.ErfInv) {
+          const funcName = op.toLowerCase();
           if (dtype !== DType.Float32) {
             // Always compute special functions in f32 for precision.
             source = `${dtypeToWgsl(dtype)}(${funcName}(f32(${strip1(a)})))`;

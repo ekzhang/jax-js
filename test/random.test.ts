@@ -2,6 +2,7 @@ import {
   defaultDevice,
   devices,
   init,
+  jit,
   numpy as np,
   random,
   vmap,
@@ -99,7 +100,7 @@ suite.each(devices)("device:%s", (device) => {
   suite("random distributions", () => {
     test("normal distribution", () => {
       const key = random.key(123);
-      const count = 5000;
+      const count = 20000;
       const values: number[] = random.normal(key, [count]).js();
       let onesigma = 0;
       let twosigma = 0;
@@ -113,6 +114,17 @@ suite.each(devices)("device:%s", (device) => {
       expect(onesigma / count).toBeCloseTo(0.6827);
       expect(twosigma / count).toBeCloseTo(0.9545);
       expect(threesigma / count).toBeCloseTo(0.9973);
+    });
+
+    test("normal samples stay finite and symmetric at the ends of the grid", () => {
+      // The top 24 bits from these keys are 0 and 0xffffff, respectively.
+      const seeds = np.array([29018832, 20192286], { dtype: np.uint32 });
+      const keys = vmap(random.key)(seeds);
+      const samples = jit(vmap((key: np.Array) => random.normal(key)))(keys);
+      expect(samples.shape).toEqual([2]);
+      expect(samples.dtype).toBe(np.float32);
+      // sqrt(2) * erfInv(1 - 2^-24), computed with mpmath.
+      expect(samples).toBeAllclose([-5.419983174916868, 5.419983174916868]);
     });
 
     test("bernoulli distribution", () => {
@@ -583,7 +595,7 @@ suite.each(devices)("device:%s", (device) => {
       // TODO: cholesky not yet supported on webgpu
       test("multivariate normal distribution", () => {
         const key = random.key(42);
-        const count = 5000;
+        const count = 20_000;
         const mean = np.array([1.0, 2.0]);
         const cov = np.array([
           [1.0, 0.5],

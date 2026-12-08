@@ -5,6 +5,8 @@ import {
   devices,
   grad,
   init,
+  jit,
+  lax,
   numpy as np,
   scipySpecial as special,
   vmap,
@@ -62,6 +64,60 @@ suite.each(devices)("device:%s", (device) => {
       );
       expect(dy).toBeAllclose(expected);
     });
+  });
+
+  suite("jax.scipySpecial.erfInv()", () => {
+    const inputs = [
+      -1 + 2 ** -24,
+      -0.875,
+      -0.5,
+      0,
+      2 ** -26,
+      0.125,
+      0.875,
+      1 - 2 ** -24,
+    ];
+    // Reference values computed with mpmath.erfinv.
+    const expected = [
+      -3.832506856900711, -1.0847870400692832, -0.4769362762044699, 0,
+      1.3205810270499558e-8, 0.1112354518409499, 1.0847870400692832,
+      3.832506856900711,
+    ];
+
+    test("central and tail values in eager and compiled execution", () => {
+      const x = np.array(inputs, { dtype: np.float32 });
+      const eager = lax.erfInv(x.ref);
+      expect(eager.dtype).toBe(np.float32);
+      expect(eager).toBeAllclose(expected, { rtol: 2e-6, atol: 0 });
+      expect(jit(special.erfInv)(x)).toBeAllclose(expected, {
+        rtol: 2e-6,
+        atol: 0,
+      });
+    });
+
+    test("differentiates elementwise under vmap and jit", () => {
+      const x = np.array([-0.875, 0, 0.875]);
+      const y = [expected[1], 0, -expected[1]];
+      const derivative = y.map(
+        (value) => (Math.sqrt(Math.PI) / 2) * Math.exp(value ** 2),
+      );
+      expect(jit(vmap(grad(special.erfInv)))(x)).toBeAllclose(derivative, {
+        rtol: 1e-5,
+      });
+    });
+
+    if (device === "cpu" || device === "webgpu") {
+      test("preserves float16 dtype in the tails", () => {
+        const x = np.array([-1 + 2 ** -11, 1 - 2 ** -11], {
+          dtype: np.float16,
+        });
+        const y = jit(special.erfInv)(x);
+        expect(y.dtype).toBe(np.float16);
+        expect(y).toBeAllclose([-2.465754958722755, 2.465754958722755], {
+          rtol: 5e-4,
+        });
+      });
+    }
   });
 
   suite("jax.scipySpecial.logit()", () => {
