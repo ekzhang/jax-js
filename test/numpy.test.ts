@@ -3034,6 +3034,52 @@ suite.each(devices)("device:%s", (device) => {
     });
   });
 
+  suite("jax.numpy.nextafter()", () => {
+    test("steps one float32 toward broadcast targets under jit", () => {
+      const x = np.array([[-1], [1]], { dtype: np.int32 });
+      const toward = np.array([-2, -1, 1, 2]);
+      const y = jit(np.nextafter)(x, toward);
+      expect(y.dtype).toBe(np.float32);
+      expect(y.js()).toEqual([
+        [-1 - 2 ** -23, -1, -1 + 2 ** -24, -1 + 2 ** -24],
+        [1 - 2 ** -24, 1 - 2 ** -24, 1, 1 + 2 ** -23],
+      ]);
+    });
+
+    test("preserves signed zeros and steps through subnormals", () => {
+      const x = np
+        .array([0, 0x80000000, 0, 0x80000000, 1, 0x80000001, 1, 0x80000001], {
+          dtype: np.uint32,
+        })
+        .view(np.float32);
+      const toward = np
+        .array(
+          [0x80000000, 0, 0x3f800000, 0xbf800000, 0, 0, 0x3f800000, 0xbf800000],
+          { dtype: np.uint32 },
+        )
+        .view(np.float32);
+      expect(np.nextafter(x, toward).view(np.uint32).js()).toEqual([
+        0x80000000, 0, 1, 0x80000001, 0, 0x80000000, 2, 0x80000002,
+      ]);
+    });
+
+    if (hasStrictNumerics(device)) {
+      test("handles infinities and propagates NaN from either operand", () => {
+        const largest = (2 - 2 ** -23) * 2 ** 127;
+        const x = np.array([-Infinity, Infinity, -largest, largest, NaN, 1]);
+        const toward = np.array([0, 0, -Infinity, Infinity, 1, NaN]);
+        expect(np.nextafter(x, toward).js()).toEqual([
+          -largest,
+          largest,
+          -Infinity,
+          Infinity,
+          NaN,
+          NaN,
+        ]);
+      });
+    }
+  });
+
   suite("jax.numpy.reciprocal()", () => {
     test("computes element-wise reciprocal", () => {
       const x = np.array([1, 2, 3]);
