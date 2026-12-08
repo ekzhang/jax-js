@@ -82,82 +82,73 @@ test("wasm_log has error within 1 ULP", async () => {
   }
 });
 
-test("wasm_sin has absolute error < 5e-7", async () => {
+test("wasm_sin/wasm_cos have error within 2 ULP", async () => {
   const cg = new CodeGenerator();
+  cg.export(wasm_sin(cg), "sin");
+  cg.export(wasm_cos(cg), "cos");
 
-  const sinFunc = wasm_sin(cg);
-  cg.export(sinFunc, "sin");
+  const { instance } = await WebAssembly.instantiate(cg.finish());
+  const { sin, cos } = instance.exports as {
+    sin(x: number): number;
+    cos(x: number): number;
+  };
 
-  const wasmBytes = cg.finish();
-  const { instance } = await WebAssembly.instantiate(wasmBytes);
-  const { sin } = instance.exports as { sin(x: number): number };
-
-  // Test a range of values including critical points
-  const testValues = [
-    -2 * Math.PI,
-    -Math.PI,
-    -Math.PI / 2,
-    -Math.PI / 4,
-    0,
+  const values = [
+    2 ** -149,
+    2 ** -126,
+    1e-6,
+    0.1,
     Math.PI / 6,
     Math.PI / 4,
     Math.PI / 3,
-    Math.PI / 2,
-    Math.PI,
-    (3 * Math.PI) / 2,
-    2 * Math.PI,
     5,
     10,
-    -5,
-    -10,
+    99.7,
+    1000,
+    1e6,
+    1e8,
+    4e8,
   ];
-
-  for (const x of testValues) {
-    expect(Math.abs(sin(x) - Math.sin(x))).toBeLessThan(5e-7);
+  // Adjacent floats near multiples of pi/2 expose reduction errors.
+  const float = new Float32Array(1);
+  const bits = new Uint32Array(float.buffer);
+  for (const multiple of [1, 2, 3, 4, 128, 1024, 1564863]) {
+    float[0] = (multiple * Math.PI) / 2;
+    const center = bits[0];
+    for (const offset of [-2, -1, 0, 1, 2]) {
+      bits[0] = center + offset;
+      values.push(float[0]);
+    }
+  }
+  // Include the two float32 inputs immediately below the reduction limit.
+  float[0] = 2 ** 28 * (Math.PI / 2);
+  for (let i = 0; i < 2; i++) {
+    bits[0]--;
+    values.push(float[0]);
   }
 
-  expect(sin(Infinity)).toBeNaN();
-  expect(sin(-Infinity)).toBeNaN();
-  expect(sin(NaN)).toBeNaN();
-});
-
-test("wasm_cos has absolute error < 5e-7", async () => {
-  const cg = new CodeGenerator();
-
-  const cosFunc = wasm_cos(cg);
-  cg.export(cosFunc, "cos");
-
-  const wasmBytes = cg.finish();
-  const { instance } = await WebAssembly.instantiate(wasmBytes);
-  const { cos } = instance.exports as { cos(x: number): number };
-
-  // Test a range of values including critical points
-  const testValues = [
-    -2 * Math.PI,
-    -Math.PI,
-    -Math.PI / 2,
-    -Math.PI / 4,
-    0,
-    Math.PI / 6,
-    Math.PI / 4,
-    Math.PI / 3,
-    Math.PI / 2,
-    Math.PI,
-    (3 * Math.PI) / 2,
-    2 * Math.PI,
-    5,
-    10,
-    -5,
-    -10,
-  ];
-
-  for (const x of testValues) {
-    expect(Math.abs(cos(x) - Math.cos(x))).toBeLessThan(5e-7);
+  for (const x of values) {
+    for (const sign of [1, -1]) {
+      const input = Math.fround(sign * x);
+      expect(
+        ulp32(sin(input), Math.sin(input)),
+        `sin(${input})`,
+      ).toBeLessThanOrEqual(2);
+      expect(
+        ulp32(cos(input), Math.cos(input)),
+        `cos(${input})`,
+      ).toBeLessThanOrEqual(2);
+    }
   }
 
-  expect(cos(Infinity)).toBeNaN();
-  expect(cos(-Infinity)).toBeNaN();
-  expect(cos(NaN)).toBeNaN();
+  expect(sin(0)).toBe(0);
+  expect(sin(-0)).toBe(-0);
+  expect(cos(0)).toBe(1);
+  expect(cos(-0)).toBe(1);
+  for (const x of [Infinity, -Infinity, NaN]) {
+    expect(sin(x)).toBeNaN();
+    expect(cos(x)).toBeNaN();
+  }
 });
 
 test("wasm_atan has relative error < 2e-6", async () => {

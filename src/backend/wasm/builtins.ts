@@ -308,53 +308,54 @@ export function wasm_log(cg: CodeGenerator, f64 = false): number {
 /**
  * Common helper to approximate sin(x) and cos(x).
  *
- * Method: reduce to y in [-π, π], then quadrant via q = round(y/(π/2))
- *         z = y - q*(π/2); use one of two polynomials on z:
- *         sin(z) ≈ z + z^3*(-1/6) + z^5*(1/120) + z^7*(-1/5040)
+ * Method: reduce in f64 via q = round(x/(π/2)), using a split π/2 constant
+ *         for z = x - q*(π/2); use one of two f32 polynomials on z:
+ *         sin(z) ≈ z + z^3*(-1/6) + z^5*(1/120) + z^7*(-1/5040) + z^9*(1/362880)
  *         cos(z) ≈ 1 + z^2*(-1/2) + z^4*(1/24) + z^6*(-1/720) + z^8*(1/40320)
+ *
+ * The split reduction is accurate for |x| < 2^28 * (π/2).
  */
 function _sincos(cg: CodeGenerator): { q: number; sz: number; cz: number } {
-  const y = cg.local.declare(cg.f32);
-  const qf = cg.local.declare(cg.f32);
+  const x = cg.local.declare(cg.f64);
+  const qf = cg.local.declare(cg.f64);
   const q = cg.local.declare(cg.i32);
   const z = cg.local.declare(cg.f32);
   const z2 = cg.local.declare(cg.f32);
   const sz = cg.local.declare(cg.f32);
   const cz = cg.local.declare(cg.f32);
 
-  // y = x - round(x / (2π)) * (2π)
+  // q = round(x / (π/2))
   cg.local.get(0);
-  cg.local.get(0);
-  cg.f32.const(1 / (2 * Math.PI));
-  cg.f32.mul();
-  cg.f32.nearest();
+  cg.f64.promote_f32();
+  cg.local.tee(x);
+  cg.f64.const(2 / Math.PI);
+  cg.f64.mul();
+  cg.f64.nearest();
+  // Use +0 as the zero multiple so that reducing -0 preserves its sign.
+  cg.f64.const(0);
+  cg.f64.add();
   cg.local.tee(qf);
-  cg.f32.const(2 * Math.PI);
-  cg.f32.mul();
-  cg.f32.sub();
-  cg.local.set(y);
-
-  // q = round(y / (π/2)); z = y - q*(π/2)
-  cg.local.get(y);
-  cg.f32.const(2 / Math.PI);
-  cg.f32.mul();
-  cg.f32.nearest();
-  cg.local.tee(qf);
-  cg.i32.trunc_sat_f32_s();
+  cg.i32.trunc_sat_f64_s();
   cg.local.set(q);
 
-  cg.local.get(y);
+  // z = (x - q*(π/2)_hi) - q*(π/2)_lo, with the OpenLibm split
+  cg.local.get(x);
   cg.local.get(qf);
-  cg.f32.const(Math.PI / 2);
-  cg.f32.mul();
-  cg.f32.sub();
+  cg.f64.const(1.5707963109016418);
+  cg.f64.mul();
+  cg.f64.sub();
+  cg.local.get(qf);
+  cg.f64.const(1.5893254773528196e-8);
+  cg.f64.mul();
+  cg.f64.sub();
+  cg.f32.demote_f64();
   cg.local.tee(z);
   cg.local.get(z);
   cg.f32.mul();
   cg.local.set(z2);
 
   // sin poly
-  _poly(cg, z2, [1, -1 / 6, 1 / 120, -1 / 5040]);
+  _poly(cg, z2, [1, -1 / 6, 1 / 120, -1 / 5040, 1 / 362880]);
   cg.local.get(z);
   cg.f32.mul();
   cg.local.set(sz);
