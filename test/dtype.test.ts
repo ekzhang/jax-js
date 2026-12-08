@@ -1,6 +1,8 @@
 import {
   defaultDevice,
+  devices,
   grad,
+  init,
   jit,
   jvp,
   numpy as np,
@@ -9,6 +11,8 @@ import {
   vmap,
 } from "@jax-js/jax";
 import { beforeEach, expect, suite, test } from "vitest";
+
+const devicesAvailable = await init();
 
 beforeEach(() => {
   defaultDevice("cpu"); // float16 is not available on Wasm
@@ -107,6 +111,22 @@ suite("autodiff through casts", () => {
 });
 
 suite("dtype-op edge cases", () => {
+  // Shader backends print constants into source: 2^63 and 1e20 print without a
+  // decimal point in JS, so each device is checked.
+  test.for(devices)(
+    "integer-valued float constants above the i64 range on %s",
+    (device, { skip }) => {
+      if (!devicesAvailable.includes(device)) skip();
+      defaultDevice(device);
+      const x = np.array([1, 2]);
+      expect(np.multiply(x.ref, 2 ** 63).js()).toEqual([2 ** 63, 2 ** 64]);
+      expect(np.multiply(x, 1e20).js()).toEqual([
+        Math.fround(1e20),
+        Math.fround(2e20),
+      ]);
+    },
+  );
+
   test("jit folds scalar arithmetic at its declared precision", () => {
     const folded = jit(() => {
       const uint = np.array(0xffffffff, { dtype: np.uint32 });
