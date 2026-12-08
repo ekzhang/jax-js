@@ -202,6 +202,7 @@ suite.each(devices)("device:%s", (device) => {
       [2000, 398], // a few updates per output
       [4096, 8], // hundreds of updates per output
       [3000, 1], // every update on one output
+      [1 << 20, 1024], // about a thousand updates on each of many outputs
     ])(
       "float32 scatterAdd of %i updates into %i outputs adds in update order",
       async (numUpdates, numOutputs) => {
