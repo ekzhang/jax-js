@@ -377,6 +377,275 @@ fn atomic_add_f16(
   }
 }
 
+/**
+ * Deterministic float32 scatter-add.
+ *
+ * Adding through a compare-exchange loop makes the order of the additions
+ * depend on thread scheduling, and float addition is not associative, so the
+ * result changes from run to run. Instead, this adds each output's updates in
+ * update order, like the CPU backend:
+ *
+ * 1. Count the updates landing on each output (integer atomics).
+ * 2. Exclusive prefix sum of the counts into offsets (one workgroup), listing
+ *    the outputs with many updates.
+ * 3. Place each update's index in its output's range of slots, in whatever
+ *    order the threads run.
+ * 4. Sort each output's slots by update index and add them up in that order:
+ *    a workgroup per listed output, one thread per other output.
+ */
+function createSortedScatterAdd(
+  device: GPUDevice,
+  type: RoutineType,
+  {
+    indexLoads,
+    bounds,
+    outputIndex,
+    updateCount,
+    outputSize,
+  }: {
+    indexLoads: string[];
+    bounds: string[];
+    outputIndex: string;
+    updateCount: number;
+    outputSize: number;
+  },
+): ShaderInfo[] {
+  const workgroupSize = findPow2(256, device.limits.maxComputeWorkgroupSizeX);
+  const numInputs = type.inputShapes.length;
+  const shortRun = 16; // Outputs with more updates than this sort in parallel.
+  const header = `
+${headerWgsl}
+
+@group(0) @binding(0) var<storage, read> updates: array<f32>;
+${type.inputDtypes
+  .slice(1)
+  .map(
+    (dtype, i) =>
+      `@group(0) @binding(${i + 1}) var<storage, read> index_${i}: array<${dtypeToWgsl(dtype, true)}>;`,
+  )
+  .join("\n")}
+@group(0) @binding(${numInputs}) var<storage, read_write> output: array<f32>;
+@group(1) @binding(0) var<storage, read_write> counts: array<atomic<u32>>;
+@group(1) @binding(1) var<storage, read_write> offsets: array<u32>;
+@group(1) @binding(2) var<storage, read_write> slots: array<u32>;
+
+// Output index of an update, or -1 if it is out of bounds.
+fn output_index_of(global: u32) -> i32 {
+${indexLoads.join("\n")}
+  if (${bounds.join(" || ")}) {
+    return -1;
+  }
+  return i32(${outputIndex});
+}
+`;
+  const perThread = (count: number, body: string, helpers = "") => `
+${header}
+${helpers}
+@compute @workgroup_size(${workgroupSize})
+fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
+  let global = global_id.x + global_id.y * ${gridOffsetY * workgroupSize}u;
+  if (global >= ${count}u) {
+    return;
+  }
+${body}
+}`;
+
+  const count = perThread(
+    updateCount,
+    `
+  let output_index = output_index_of(global);
+  if (output_index >= 0) {
+    atomicAdd(&counts[output_index], 1u);
+  }`,
+  );
+
+  // Exclusive scan of the counts by one workgroup, in tiles of `itemsPerThread`
+  // consecutive counts per thread, with a running total across tiles.
+  const itemsPerThread = Math.min(
+    16,
+    Math.max(1, Math.ceil(outputSize / (workgroupSize * 16))),
+  );
+  const tileSize = workgroupSize * itemsPerThread;
+  const scan = `
+${header}
+var<workgroup> tile: array<u32, ${workgroupSize}>;
+
+@compute @workgroup_size(${workgroupSize})
+fn main(@builtin(local_invocation_index) local: u32) {
+  var total = 0u;
+  for (var base = 0u; base < ${outputSize}u; base += ${tileSize}u) {
+    let first = base + local * ${itemsPerThread}u;
+    var sum = 0u;
+    for (var k = 0u; k < ${itemsPerThread}u; k++) {
+      if (first + k < ${outputSize}u) {
+        sum += atomicLoad(&counts[first + k]);
+      }
+    }
+    tile[local] = sum;
+    workgroupBarrier();
+    for (var d = 1u; d < ${workgroupSize}u; d <<= 1u) {
+      var other = 0u;
+      if (local >= d) {
+        other = tile[local - d];
+      }
+      workgroupBarrier();
+      tile[local] += other;
+      workgroupBarrier();
+    }
+    var offset = total + tile[local] - sum;
+    for (var k = 0u; k < ${itemsPerThread}u; k++) {
+      let i = first + k;
+      if (i < ${outputSize}u) {
+        let value = atomicLoad(&counts[i]);
+        offsets[i] = offset;
+        offset += value;
+        atomicStore(&counts[i], 0u); // Reused as a cursor when placing.
+        if (value > ${shortRun}u) {
+          let run = atomicAdd(&counts[${outputSize}u], 1u);
+          atomicStore(&counts[${outputSize + 1}u + run], i);
+        }
+      }
+    }
+    total += tile[${workgroupSize - 1}u];
+    workgroupBarrier();
+  }
+  if (local == 0u) {
+    offsets[${outputSize}u] = total;
+  }
+}`;
+
+  const place = perThread(
+    updateCount,
+    `
+  let output_index = output_index_of(global);
+  if (output_index >= 0) {
+    let cursor = atomicAdd(&counts[output_index], 1u);
+    slots[offsets[output_index] + cursor] = global;
+  }`,
+  );
+
+  // Runs longer than shortRun, listed by the scan after the counts, are
+  // sorted by whole workgroups with a bitonic network that only compares
+  // upwards, so the padding up to a power of two stays outside the run.
+  const sortWorkgroupSize = findPow2(
+    64,
+    device.limits.maxComputeWorkgroupSizeX,
+  );
+  const sortWorkgroups = 256;
+  const sortLong = `
+${header}
+var<workgroup> shared_value: u32;
+
+// Add an output's updates in update order (its run of slots is sorted).
+fn add_in_order(output_index: u32, start: u32, n: u32) {
+  var acc = 0.0;
+  for (var i = 0u; i < n; i++) {
+    acc += updates[slots[start + i]];
+  }
+  output[output_index] = acc;
+}
+
+fn compare_exchange(start: u32, i: u32, j: u32) {
+  let a = slots[start + i];
+  let b = slots[start + j];
+  if (a > b) {
+    slots[start + i] = b;
+    slots[start + j] = a;
+  }
+}
+
+@compute @workgroup_size(${sortWorkgroupSize})
+fn main(
+  @builtin(workgroup_id) group_id: vec3<u32>,
+  @builtin(local_invocation_index) local: u32,
+) {
+  if (local == 0u) {
+    shared_value = atomicLoad(&counts[${outputSize}u]);
+  }
+  let num_runs = workgroupUniformLoad(&shared_value);
+  for (var run = group_id.x; run < num_runs; run += ${sortWorkgroups}u) {
+    if (local == 0u) {
+      shared_value = atomicLoad(&counts[${outputSize + 1}u + run]);
+    }
+    let output_index = workgroupUniformLoad(&shared_value);
+    let start = offsets[output_index];
+    if (local == 0u) {
+      shared_value = offsets[output_index + 1u] - start;
+    }
+    let n = workgroupUniformLoad(&shared_value);
+    var size = 1u;
+    while (size < n) {
+      size <<= 1u;
+    }
+    for (var block = 2u; block <= size; block <<= 1u) {
+      for (var i = local; i < size; i += ${sortWorkgroupSize}u) {
+        let j = i ^ (block - 1u);
+        if (j > i && j < n) {
+          compare_exchange(start, i, j);
+        }
+      }
+      storageBarrier();
+      for (var half = block >> 2u; half > 0u; half >>= 1u) {
+        for (var i = local; i < size; i += ${sortWorkgroupSize}u) {
+          let j = i ^ half;
+          if (j > i && j < n) {
+            compare_exchange(start, i, j);
+          }
+        }
+        storageBarrier();
+      }
+    }
+    if (local == 0u) {
+      add_in_order(output_index, start, n);
+    }
+  }
+
+  // Every other output: one thread sorts its short run and adds it.
+  let thread = group_id.x * ${sortWorkgroupSize}u + local;
+  for (var o = thread; o < ${outputSize}u; o += ${sortWorkgroups * sortWorkgroupSize}u) {
+    let start = offsets[o];
+    let n = offsets[o + 1u] - start;
+    if (n > ${shortRun}u) {
+      continue;
+    }
+    for (var i = 1u; i < n; i++) {
+      let value = slots[start + i];
+      var j = i;
+      while (j > 0u && slots[start + j - 1u] > value) {
+        slots[start + j] = slots[start + j - 1u];
+        j--;
+      }
+      slots[start + j] = value;
+    }
+    add_in_order(o, start, n);
+  }
+}`;
+
+  const grid = (threads: number) =>
+    calculateGrid(Math.ceil(threads / workgroupSize));
+  // counts holds the per-output counts, then the number of long runs and
+  // their output indices.
+  const scratch = [
+    4 * (2 * outputSize + 1),
+    4 * (outputSize + 1),
+    4 * updateCount,
+  ];
+  const shader = (code: string, size: [number, number]): ShaderInfo => ({
+    code: code.trim(),
+    numInputs,
+    numOutputs: 1,
+    hasUniform: false,
+    scratch,
+    passes: [{ grid: size }],
+  });
+  return [
+    shader(count, grid(updateCount)),
+    shader(scan, [1, 1]),
+    shader(place, grid(updateCount)),
+    shader(sortLong, [sortWorkgroups, 1]),
+  ];
+}
+
 function createScatter(
   device: GPUDevice,
   type: RoutineType,
@@ -441,6 +710,16 @@ function createScatter(
       : `(${coord} * ${outputView.strides[outputAxis]}u)`;
   });
   const outputIndex = outputTerms.join(" + ");
+
+  if (op === ScatterOp.Add && !uniqueIndices && dtype === DType.Float32) {
+    return createSortedScatterAdd(device, type, {
+      indexLoads,
+      bounds,
+      outputIndex,
+      updateCount,
+      outputSize: prod(outputShape),
+    });
+  }
 
   const atomicAdd = op === ScatterOp.Add && !uniqueIndices;
   const usesSignedAtomics = dtype === DType.Int32 || dtype === DType.Bool;

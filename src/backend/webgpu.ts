@@ -546,6 +546,8 @@ function pipelineSubmit(
 ) {
   const { data: pipelines, source } = exe;
   const commandEncoder = device.createCommandEncoder();
+  // Temporary buffers shared by the shaders of one routine, freed after submit.
+  let scratch: GPUBuffer[] | null = null;
   for (const { pipeline, ...shader } of pipelines) {
     if (
       inputs.length !== shader.numInputs ||
@@ -595,6 +597,23 @@ function pipelineSubmit(
       });
     }
 
+    let scratchBindGroup: GPUBindGroup | null = null;
+    if (shader.scratch) {
+      scratch ??= shader.scratch.map((size) =>
+        device.createBuffer({
+          size: Math.max(4, Math.ceil(size / 4) * 4),
+          usage: GPUBufferUsage.STORAGE,
+        }),
+      );
+      scratchBindGroup = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(shader.hasUniform ? 2 : 1),
+        entries: scratch.map((buffer, i) => ({
+          binding: i,
+          resource: { buffer },
+        })),
+      });
+    }
+
     for (let i = 0; i < filteredPasses.length; i++) {
       const { grid } = filteredPasses[i];
       let timestampWrites: GPUComputePassTimestampWrites | undefined;
@@ -614,6 +633,8 @@ function pipelineSubmit(
       passEncoder.setBindGroup(0, bindGroup);
       if (uniformBindGroup)
         passEncoder.setBindGroup(1, uniformBindGroup, [i * uniformAlignment]);
+      if (scratchBindGroup)
+        passEncoder.setBindGroup(shader.hasUniform ? 2 : 1, scratchBindGroup);
       passEncoder.dispatchWorkgroups(grid[0], grid[1]);
       passEncoder.end();
     }
@@ -624,6 +645,8 @@ function pipelineSubmit(
   }
 
   device.queue.submit([commandEncoder.finish()]);
+  // Destruction waits for the submitted work that uses these buffers.
+  if (scratch) for (const buffer of scratch) buffer.destroy();
 }
 
 function combineUniforms(
@@ -671,17 +694,15 @@ class ShaderPipelineCache {
   }
 
   #getLayout(shader: ShaderInfo): GPUPipelineLayout {
-    if (
-      shader.numInputs + shader.numOutputs >
-      this.device.limits.maxStorageBuffersPerShaderStage
-    ) {
+    const numBuffers =
+      shader.numInputs + shader.numOutputs + (shader.scratch?.length ?? 0);
+    if (numBuffers > this.device.limits.maxStorageBuffersPerShaderStage) {
       // This is a hard limit in WebGPU. All platforms have at least 8 storage
       // buffers per shader stage, and >99% support 10. If you pass more than this
       // many inputs then you risk running into this limit.
-      const actual = shader.numInputs + shader.numOutputs;
       const max = this.device.limits.maxStorageBuffersPerShaderStage;
       throw new Error(
-        `Too many buffers (${actual}) for WebGPU pipeline (max: ${max})`,
+        `Too many buffers (${numBuffers}) for WebGPU pipeline (max: ${max})`,
       );
     }
     const bindGroupLayouts: GPUBindGroupLayout[] = [
@@ -705,6 +726,17 @@ class ShaderPipelineCache {
               buffer: { type: "uniform", hasDynamicOffset: true },
             },
           ],
+        }),
+      );
+    }
+    if (shader.scratch) {
+      bindGroupLayouts.push(
+        this.device.createBindGroupLayout({
+          entries: shader.scratch.map((_, i) => ({
+            binding: i,
+            visibility: GPUShaderStage.COMPUTE,
+            buffer: { type: "storage" },
+          })),
         }),
       );
     }
