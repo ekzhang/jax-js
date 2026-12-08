@@ -133,9 +133,20 @@ export function runCpuRoutine(
   outputs: Uint8Array<ArrayBuffer>[],
 ) {
   const { name, type } = routine;
-  const inputAr = inputs.map((buf, i) => dtypedArray(type.inputDtypes[i], buf));
+  // A buffer can be larger than the array it holds (e.g. a slice at offset 0
+  // of a bigger array), so view each one at exactly its declared size.
+  const size = (shape: number[]) => shape.reduce((a, b) => a * b, 1);
+  const inputAr = inputs.map((buf, i) =>
+    dtypedArray(type.inputDtypes[i], buf).subarray(
+      0,
+      size(type.inputShapes[i]),
+    ),
+  );
   const outputAr = outputs.map((buf, i) =>
-    dtypedArray(type.outputDtypes[i], buf),
+    dtypedArray(type.outputDtypes[i], buf).subarray(
+      0,
+      size(type.outputShapes[i]),
+    ),
   );
   switch (name) {
     case Routines.Sort:

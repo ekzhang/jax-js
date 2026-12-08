@@ -5,7 +5,7 @@ import { DType } from "../alu";
 import { defaultDevice, devices, init } from "../backend";
 import { ScatterOp } from "../routine";
 import { arange, array, eye, Array as JaxArray, ones, zeros } from "./array";
-import { scatter } from "./core";
+import { reshape, scatter, shrink } from "./core";
 
 const devicesAvailable = await init();
 
@@ -80,6 +80,31 @@ suite.each(devices)("device:%s", (device) => {
           [0, 0, 0, 60],
         ],
       ]);
+    });
+
+    test("scatter reads only its view of a larger buffer", () => {
+      // Row 0 of a [3, 2] array is contiguous at offset 0, so it is passed to
+      // the routine as the whole buffer.
+      const rows = array([
+        [1, 2],
+        [3, 4],
+        [5, 6],
+      ]);
+      const row0 = reshape(
+        shrink(rows, [
+          [0, 1],
+          [0, 2],
+        ]),
+        [2],
+      );
+      const result = scatter(row0, [array([0, 1], { dtype: DType.Int32 })], {
+        op: ScatterOp.Update,
+        shape: [2],
+        axis: [0],
+        outDim: 0,
+        uniqueIndices: true,
+      }) as JaxArray;
+      expect(result.js()).toEqual([1, 2]);
     });
 
     test("scatterAdd sums repeated indices", async () => {
