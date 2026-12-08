@@ -2758,12 +2758,9 @@ export const copysign = jit(function copysign(x: Array, y: Array): Array {
  * Return the next representable value after `x` toward `toward`, element-wise.
  * Both inputs are converted to float32. Equal inputs return `toward`.
  */
-export const nextafter = jit(function nextafter(
-  x: ArrayLike,
-  toward: ArrayLike,
-): Array {
-  const bits = fudgeArray(x).astype(float32).view(int32);
-  const target = fudgeArray(toward).astype(float32).view(int32);
+export const nextafter = jit(function nextafter(x: Array, toward: Array): Array {
+  const bits = x.astype(float32).view(int32);
+  const target = toward.astype(float32).view(int32);
   const mask = array(0x7fffffff, { dtype: int32, device: bits.device });
   const magnitude = bitwiseAnd(bits.ref, mask.ref);
   const targetMagnitude = bitwiseAnd(target.ref, mask);
