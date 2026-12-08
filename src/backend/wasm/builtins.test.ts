@@ -17,7 +17,13 @@ function relativeError(wasmResult: number, jsResult: number): number {
   return Math.abs(wasmResult - jsResult) / Math.max(Math.abs(jsResult), 1e-3);
 }
 
-test("wasm_exp has relative error < 2e-7", async () => {
+function ulp32(wasmResult: number, jsResult: number): number {
+  const wasmBits = new Uint32Array(new Float32Array([wasmResult]).buffer)[0];
+  const jsBits = new Uint32Array(new Float32Array([jsResult]).buffer)[0];
+  return Math.abs(wasmBits - jsBits);
+}
+
+test("wasm_exp has error within 1 ULP", async () => {
   const cg = new CodeGenerator();
 
   const expFunc = wasm_exp(cg);
@@ -32,7 +38,7 @@ test("wasm_exp has relative error < 2e-7", async () => {
     1, 2, 3, 5, 10,
   ];
   for (const x of testValues) {
-    expect(relativeError(exp(x), Math.exp(x))).toBeLessThan(2e-7);
+    expect(ulp32(exp(x), Math.exp(x))).toBeLessThanOrEqual(1);
   }
 
   // Test edge cases
@@ -45,12 +51,11 @@ test("wasm_exp has relative error < 2e-7", async () => {
     expect(exp(x)).toBe(Math.fround(Math.exp(x)));
   }
   for (const x of [-80, -60.75, 32, 60.75, 80]) {
-    const expected = Math.exp(x);
-    expect(Math.abs(exp(x) - expected) / expected).toBeLessThan(2e-7);
+    expect(ulp32(exp(x), Math.exp(x))).toBeLessThanOrEqual(1);
   }
 });
 
-test("wasm_log has relative error < 5e-7", async () => {
+test("wasm_log has error within 1 ULP", async () => {
   const cg = new CodeGenerator();
 
   const logFunc = wasm_log(cg);
@@ -62,7 +67,7 @@ test("wasm_log has relative error < 5e-7", async () => {
 
   const testValues = [0.01, 0.1, 0.5, 1, 1.5, 2, Math.E, 5, 10, 100];
   for (const x of testValues) {
-    expect(relativeError(log(x), Math.log(x))).toBeLessThan(5e-7);
+    expect(ulp32(log(x), Math.log(x))).toBeLessThanOrEqual(1);
   }
 
   // Test edge cases: log(x < 0) should return NaN
@@ -73,8 +78,7 @@ test("wasm_log has relative error < 5e-7", async () => {
   expect(log(NaN)).toBeNaN();
 
   for (const x of [1 - 2 ** -24, 1 + 2 ** -23, 2 ** -149, 2 ** -130]) {
-    const expected = Math.log(x);
-    expect(Math.abs(log(x) - expected) / Math.abs(expected)).toBeLessThan(2e-7);
+    expect(ulp32(log(x), Math.log(x))).toBeLessThanOrEqual(1);
   }
 });
 
