@@ -423,13 +423,13 @@ export function wasm_cos(cg: CodeGenerator): number {
   });
 }
 
-/** Helper function for approximating arctan(x).  */
+/** Helper function for approximating arctan(x). */
 function _atan(cg: CodeGenerator) {
   const x = cg.local.declare(cg.f32);
   const abs_x = cg.local.declare(cg.f32);
   const z = cg.local.declare(cg.f32);
   const z2 = cg.local.declare(cg.f32);
-  const p = cg.local.declare(cg.f32);
+  const correction = cg.local.declare(cg.f32);
 
   cg.local.set(x);
 
@@ -438,15 +438,12 @@ function _atan(cg: CodeGenerator) {
   cg.f32.abs();
   cg.local.set(abs_x);
 
-  // if |x| >= 1, use reciprocal: z = 1/|x|, else z = |x|
+  // z = min(|x|, 1/|x|), so the approximation is evaluated on [0, 1].
   cg.f32.const(1.0);
   cg.local.get(abs_x);
   cg.f32.div();
   cg.local.get(abs_x);
-  cg.local.get(abs_x);
-  cg.f32.const(1.0);
-  cg.f32.ge();
-  cg.select();
+  cg.f32.min();
   cg.local.set(z);
 
   // z2 = z^2
@@ -455,30 +452,35 @@ function _atan(cg: CodeGenerator) {
   cg.f32.mul();
   cg.local.set(z2);
 
-  // Rational approximation: atan(z) ≈ z * P(z^2) / Q(z^2)
+  // Rational approximation: atan(z) ≈ z + z^3 * P(z^2) / Q(z^2)
   // P(u) = A0 + A1*u + A2*u^2, where u = z^2
   // Q(u) = 1 + B1*u + B2*u^2
-  // Fitted coefficients (max error ~5e-7 on [0,1]):
-  //   A0 = 0.999998614341, A1 = 0.661705427875, A2 = 0.0415796528637
-  //   B1 = 0.994987933645, B2 = 0.173698870181
+  // The correction preserves the slope at zero. The fit is constrained
+  // to atan(1) = π/4, where the direct and reciprocal forms meet.
 
   // Compute P(z^2) = A0 + z^2*(A1 + z^2*A2)
-  _poly(cg, z2, [0.999998614341, 0.661705427875, 0.0415796528637]);
+  _poly(cg, z2, [-0.3333312, -0.18553267, -0.002880888]);
 
   // Compute Q(z^2) = 1.0 + z^2*(B1 + z^2*B2)
-  _poly(cg, z2, [1.0, 0.994987933645, 0.173698870181]);
+  _poly(cg, z2, [1.0, 1.1564765, 0.27474577]);
 
-  // result = z * (P / Q)
+  // correction = (P / Q) * (z * z^2)
   cg.f32.div();
   cg.local.get(z);
+  cg.local.get(z2);
   cg.f32.mul();
-  cg.local.set(p);
+  cg.f32.mul();
+  cg.local.set(correction);
 
-  // if |x| >= 1, result = π/2 - result
+  // if |x| >= 1, result = (π/2 - z) - correction, else z + correction
   cg.f32.const(Math.PI / 2);
-  cg.local.get(p);
+  cg.local.get(z);
   cg.f32.sub();
-  cg.local.get(p);
+  cg.local.get(correction);
+  cg.f32.sub();
+  cg.local.get(z);
+  cg.local.get(correction);
+  cg.f32.add();
   cg.local.get(abs_x);
   cg.f32.const(1.0);
   cg.f32.ge();
@@ -492,11 +494,9 @@ function _atan(cg: CodeGenerator) {
 /**
  * Approximate atan(x).
  *
- * Method: if |x| < 1, use rational approximation: atan(x) ≈ x * P(x^2) / Q(x^2)
- *         where P(u) = A0 + A1*u + A2*u^2 (degree 2)
- *               Q(u) = 1 + B1*u + B2*u^2 (degree 2)
- *         if |x| >= 1, use: atan(x) = sign(x)*π/2 - atan(1/x)
- *         (fitted coefficients, max error ~5e-7 on [0,1])
+ * Method: for |x| < 1, approximate atan(x) ≈ x + x^3 * P(x^2) / Q(x^2),
+ *         where P and Q are quadratic polynomials.
+ *         For |x| >= 1, use atan(x) = sign(x)*π/2 - atan(1/x).
  */
 export function wasm_atan(cg: CodeGenerator): number {
   return cg.function([cg.f32], [cg.f32], () => {

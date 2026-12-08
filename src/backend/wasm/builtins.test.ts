@@ -151,7 +151,7 @@ test("wasm_sin/wasm_cos have error within 2 ULP", async () => {
   }
 });
 
-test("wasm_atan has relative error < 2e-6", async () => {
+test("wasm_atan has error within 2 ULP", async () => {
   const cg = new CodeGenerator();
 
   const atanFunc = wasm_atan(cg);
@@ -168,9 +168,18 @@ test("wasm_atan has relative error < 2e-6", async () => {
   ];
 
   for (const x of testValues) {
-    expect(relativeError(atan(x), Math.atan(x))).toBeLessThan(2e-6);
+    const input = Math.fround(x);
+    expect(ulp32(atan(input), Math.atan(input))).toBeLessThanOrEqual(2);
   }
 
+  // Check the switch to the reciprocal form and its neighboring floats.
+  for (const x of [1 - 2 ** -24, 1, 1 + 2 ** -23]) {
+    expect(atan(x)).toBe(Math.fround(Math.atan(x)));
+    expect(atan(-x)).toBe(Math.fround(Math.atan(-x)));
+  }
+
+  expect(atan(0)).toBe(0);
+  expect(atan(-0)).toBe(-0);
   expect(atan(Infinity)).toBeCloseTo(Math.PI / 2);
   expect(atan(-Infinity)).toBeCloseTo(-Math.PI / 2);
   expect(atan(NaN)).toBeNaN();
