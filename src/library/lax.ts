@@ -517,6 +517,15 @@ export function erfc(x: ArrayLike): Array {
 }
 
 /**
+ * The elementwise inverse error function.
+ *
+ * Returns signed infinity at ±1 and NaN outside [-1, 1].
+ */
+export function erfInv(x: ArrayLike): Array {
+  return core.erfInv(x) as Array;
+}
+
+/**
  * Stops gradient computation.
  *
  * Behaves as the identity function but prevents the flow of gradients during

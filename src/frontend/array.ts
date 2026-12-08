@@ -1031,6 +1031,9 @@ export class Array extends Tracer {
       [Primitive.Erfc]([x]) {
         return [x.#unary(AluOp.Erfc)];
       },
+      [Primitive.ErfInv]([x]) {
+        return [x.#unary(AluOp.ErfInv)];
+      },
       [Primitive.Sqrt]([x]) {
         return [x.#unary(AluOp.Sqrt)];
       },

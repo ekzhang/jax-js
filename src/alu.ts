@@ -243,6 +243,9 @@ export class AluExp implements FpHashable {
   static erfc(a: AluExp): AluExp {
     return new AluExp(AluOp.Erfc, a.dtype, [a]);
   }
+  static erfInv(a: AluExp): AluExp {
+    return new AluExp(AluOp.ErfInv, a.dtype, [a]);
+  }
   static sqrt(a: AluExp): AluExp {
     return new AluExp(AluOp.Sqrt, a.dtype, [a]);
   }
@@ -1190,6 +1193,8 @@ export class AluExp implements FpHashable {
           return erf(x);
         case AluOp.Erfc:
           return erfc(x);
+        case AluOp.ErfInv:
+          return erfInv(x);
         case AluOp.Sqrt:
           return Math.sqrt(x);
         case AluOp.Floor:
@@ -1452,6 +1457,7 @@ export enum AluOp {
   Log = "Log",
   Erf = "Erf",
   Erfc = "Erfc",
+  ErfInv = "ErfInv",
   Sqrt = "Sqrt",
   Floor = "Floor",
   Ceil = "Ceil",
@@ -1532,6 +1538,7 @@ export const AluGroup = {
     AluOp.Log,
     AluOp.Erf,
     AluOp.Erfc,
+    AluOp.ErfInv,
     AluOp.Sqrt,
     AluOp.Floor,
     AluOp.Ceil,
@@ -1557,6 +1564,7 @@ export const AluGroup = {
     AluOp.Log,
     AluOp.Erf,
     AluOp.Erfc,
+    AluOp.ErfInv,
     AluOp.Sqrt,
     AluOp.Reciprocal,
   ]),
@@ -1849,18 +1857,19 @@ function threefry2x32(k0: number, k1: number, c0: number, c1: number) {
 }
 
 /**
+ * Abramowitz & Stegun's coefficients for `t = 1 / (1 + p*x)` and
+ * `P(t)/t`, with polynomial coefficients in ascending order.
+ */
+export const erfCoeffs = {
+  p: 0.3275911,
+  poly: [0.254829592, -0.284496736, 1.421413741, -1.453152027, 1.061405429],
+};
+
+/**
  * Abramowitz & Stegun’s widely used approximation for erf(x).
  *
  * `erf(x) = 1 - P(t) * exp(-x^2)` for `x >= 0`, where `t = 1/(1 + p*x)` and
  * `P(t) = a1*t + a2*t^2 + a3*t^3 + a4*t^4 + a5*t^5`.
- *
- * Coefficients:
- *  - p = 0.3275911
- *  - a1 = 0.254829592
- *  - a2 = -0.284496736
- *  - a3 = 1.421413741
- *  - a4 = -1.453152027
- *  - a5 = 1.061405429
  *
  * This function computes just `E = P(t) * exp(-x^2)` for numerical reasons. The
  * input is assumed to be non-negative.
@@ -1868,16 +1877,11 @@ function threefry2x32(k0: number, k1: number, c0: number, c1: number) {
  * Reference: https://en.wikipedia.org/wiki/Error_function#Approximation_with_elementary_functions
  */
 function _erfapprox(x: number): number {
-  const p = 0.3275911;
-  const a1 = 0.254829592;
-  const a2 = -0.284496736;
-  const a3 = 1.421413741;
-  const a4 = -1.453152027;
-  const a5 = 1.061405429;
-
-  const t = 1 / (1 + p * x);
-  const P_t = ((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t;
-  return P_t * Math.exp(-x * x);
+  const t = 1 / (1 + erfCoeffs.p * x);
+  const poly = erfCoeffs.poly.reduceRight(
+    (value, coefficient) => value * t + coefficient,
+  );
+  return poly * t * Math.exp(-x * x);
 }
 
 export function erf(x: number): number {
@@ -1894,4 +1898,76 @@ export function erfc(x: number): number {
   } else {
     return 2 - _erfapprox(-x);
   }
+}
+
+// Wichura, Algorithm AS 241 (1988), doi:10.2307/2347330.
+// Coefficients in ascending order, from the MIT-licensed reference implementation
+// https://people.sc.fsu.edu/~jburkardt/py_src/asa241/asa241.py
+export const erfInvCoeffs = {
+  center: {
+    numer: [
+      3.3871328727963665, 133.14166789178438, 1971.5909503065513,
+      13731.69376550946, 45921.95393154987, 67265.7709270087, 33430.57558358813,
+      2509.0809287301227,
+    ],
+    denom: [
+      1, 42.31333070160091, 687.1870074920579, 5394.196021424751,
+      21213.794301586597, 39307.89580009271, 28729.085735721943,
+      5226.495278852854,
+    ],
+  },
+  tail: {
+    numer: [
+      1.4234371107496835, 4.630337846156546, 5.769497221460691,
+      3.6478483247632045, 1.2704582524523684, 0.2417807251774506,
+      0.022723844989269184, 0.0007745450142783414,
+    ],
+    denom: [
+      1, 2.053191626637759, 1.6763848301838038, 0.6897673349851,
+      0.14810397642748008, 0.015198666563616457, 0.0005475938084995345,
+      1.0507500716444169e-9,
+    ],
+  },
+  farTail: {
+    numer: [
+      6.657904643501103, 5.463784911164114, 1.7848265399172913,
+      0.29656057182850487, 0.026532189526576124, 0.0012426609473880784,
+      0.000027115555687434876, 2.0103343992922881e-7,
+    ],
+    denom: [
+      1, 0.599832206555888, 0.1369298809227358, 0.014875361290850615,
+      0.0007868691311456133, 0.000018463183175100548, 1.421511758316446e-7,
+      2.0442631033899397e-15,
+    ],
+  },
+};
+
+export function erfInv(x: number): number {
+  function rational(
+    x: number,
+    { numer, denom }: { numer: number[]; denom: number[] },
+  ): number {
+    return (
+      numer.reduceRight((value, c) => value * x + c, 0) /
+      denom.reduceRight((value, c) => value * x + c, 0)
+    );
+  }
+
+  const absX = Math.abs(x);
+  if (absX === 1) return x * Infinity;
+  if (!(absX < 1)) return NaN;
+
+  // erfInv(x) = ndtri((1 + x) / 2) / sqrt(2). Work with the centered
+  // probability x/2 or its small tail (1 - |x|)/2 to preserve precision.
+  if (absX <= 0.85) {
+    const q = x * 0.5;
+    const r = 0.180625 - q * q;
+    return x * (rational(r, erfInvCoeffs.center) * (Math.SQRT1_2 / 2));
+  }
+  const r = Math.sqrt(-Math.log((1 - absX) * 0.5));
+  const magnitude =
+    r <= 5
+      ? rational(r - 1.6, erfInvCoeffs.tail)
+      : rational(r - 5, erfInvCoeffs.farTail);
+  return magnitude * (x < 0 ? -Math.SQRT1_2 : Math.SQRT1_2);
 }

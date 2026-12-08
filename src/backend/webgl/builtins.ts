@@ -1,3 +1,12 @@
+import { erfCoeffs, erfInvCoeffs } from "../../alu";
+import { floatLiteral } from "../../utils";
+
+function horner(variable: string, coeffs: number[]): string {
+  return coeffs
+    .map(floatLiteral)
+    .reduceRight((p, c) => `(${p} * ${variable} + ${c})`);
+}
+
 // Port of the JavaScript `threefry2x32()` function, see alu.ts for details.
 export const threefrySrc = `
 uvec2 threefry2x32(uvec2 key, uvec2 ctr) {
@@ -49,22 +58,46 @@ uvec2 threefry2x32(uvec2 key, uvec2 ctr) {
 // Port of the JavaScript `erf()` and `erfc()` functions, see alu.ts for details.
 // GLSL ES 3.0 doesn't have fma(), so we use regular multiply-add.
 export const erfSrc = `
-const float _erf_p = 0.3275911;
-const float _erf_a1 = 0.254829592;
-const float _erf_a2 = -0.284496736;
-const float _erf_a3 = 1.421413741;
-const float _erf_a4 = -1.453152027;
-const float _erf_a5 = 1.061405429;
 float erf(float x) {
-  float t = 1.0 / (1.0 + _erf_p * abs(x));
-  float P_t = (((((_erf_a5 * t) + _erf_a4) * t + _erf_a3) * t + _erf_a2) * t + _erf_a1) * t;
+  float t = 1.0 / (1.0 + ${floatLiteral(erfCoeffs.p)} * abs(x));
+  float P_t = ${horner("t", erfCoeffs.poly)} * t;
   return sign(x) * (1.0 - P_t * exp(-x * x));
 }
 float erfc(float x) {
-  float t = 1.0 / (1.0 + _erf_p * abs(x));
-  float P_t = (((((_erf_a5 * t) + _erf_a4) * t + _erf_a3) * t + _erf_a2) * t + _erf_a1) * t;
+  float t = 1.0 / (1.0 + ${floatLiteral(erfCoeffs.p)} * abs(x));
+  float P_t = ${horner("t", erfCoeffs.poly)} * t;
   float E = P_t * exp(-x * x);
   return x >= 0.0 ? E : 2.0 - E;
+}`;
+
+// Port of AS 241. The far-tail region is beyond the largest float32 input below 1.
+export const erfInvSrc = `
+float erfinv(float x) {
+  uint bits = floatBitsToUint(x);
+  uint magnitude = bits & 0x7fffffffu;
+  uint sign_bit = bits & 0x80000000u;
+  if (magnitude > 0x3f800000u) {
+    return uintBitsToFloat(0x7fc00000u);
+  }
+  if (magnitude == 0x3f800000u) {
+    return uintBitsToFloat(sign_bit | 0x7f800000u);
+  }
+
+  float abs_x = uintBitsToFloat(magnitude);
+  float result;
+  if (abs_x < 0.85) {
+    float q = 0.5 * abs_x;
+    float r = 0.180625 - q * q;
+    float numerator = ${horner("r", erfInvCoeffs.center.numer)};
+    float denominator = ${horner("r", erfInvCoeffs.center.denom)};
+    result = abs_x * ((numerator / denominator) * ${Math.SQRT1_2 / 2});
+  } else {
+    float r = sqrt(-log(0.5 * (1.0 - abs_x))) - 1.6;
+    float numerator = ${horner("r", erfInvCoeffs.tail.numer)};
+    float denominator = ${horner("r", erfInvCoeffs.tail.denom)};
+    result = (numerator / denominator) * ${Math.SQRT1_2};
+  }
+  return uintBitsToFloat(sign_bit | floatBitsToUint(result));
 }`;
 
 // GLSL ES 3.00 does not provide bitCount(), unlike desktop GLSL.

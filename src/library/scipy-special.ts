@@ -5,6 +5,7 @@ import { jit } from "../frontend/jaxpr";
 
 export { erf } from "./lax";
 export { erfc } from "./lax";
+export { erfInv } from "./lax";
 export { logSoftmax } from "./nn";
 
 /**

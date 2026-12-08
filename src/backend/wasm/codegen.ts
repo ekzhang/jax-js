@@ -3,6 +3,7 @@ import {
   wasm_atan,
   wasm_cos,
   wasm_erf,
+  wasm_erf_inv,
   wasm_erfc,
   wasm_exp,
   wasm_log,
@@ -344,11 +345,16 @@ export function codegenWasm(kernel: Kernel): WasmCodegenResult {
     funcs.exp = wasm_exp(cg);
   if (distinctOps.get(AluOp.Exp)?.has(DType.Float64))
     funcs.exp64 = wasm_exp(cg, true);
-  if (distinctOps.get(AluOp.Log)?.has(DType.Float32)) funcs.log = wasm_log(cg);
-  if (distinctOps.get(AluOp.Log)?.has(DType.Float64))
+  const erfInvF32 = distinctOps.get(AluOp.ErfInv)?.has(DType.Float32);
+  const erfInvF64 = distinctOps.get(AluOp.ErfInv)?.has(DType.Float64);
+  if (distinctOps.get(AluOp.Log)?.has(DType.Float32) || erfInvF32)
+    funcs.log = wasm_log(cg);
+  if (distinctOps.get(AluOp.Log)?.has(DType.Float64) || erfInvF64)
     funcs.log64 = wasm_log(cg, true);
   if (distinctOps.has(AluOp.Erf)) funcs.erf = wasm_erf(cg, funcs.exp);
   if (distinctOps.has(AluOp.Erfc)) funcs.erfc = wasm_erfc(cg, funcs.exp);
+  if (erfInvF32) funcs.erfInv = wasm_erf_inv(cg, funcs.log);
+  if (erfInvF64) funcs.erfInv64 = wasm_erf_inv(cg, funcs.log64, true);
   if (distinctOps.has(AluOp.Threefry2x32))
     funcs.threefry2x32 = wasm_threefry2x32(cg);
 

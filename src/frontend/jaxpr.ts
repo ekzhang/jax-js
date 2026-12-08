@@ -869,6 +869,7 @@ export const abstractEvalRules: { [P in Primitive]: AbstractEvalRule<P> } = {
   [Primitive.Log]: vectorizedUnopAbstractEval,
   [Primitive.Erf]: vectorizedUnopAbstractEval,
   [Primitive.Erfc]: vectorizedUnopAbstractEval,
+  [Primitive.ErfInv]: vectorizedUnopAbstractEval,
   [Primitive.Sqrt]: vectorizedUnopAbstractEval,
   [Primitive.Reduce]([x], { axis }) {
     const axisSet = new Set(axis);

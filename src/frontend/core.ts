@@ -63,6 +63,7 @@ export enum Primitive {
   Log = "log",
   Erf = "erf",
   Erfc = "erfc",
+  ErfInv = "erf_inv",
   Sqrt = "sqrt",
 
   // Reductions, convolution and pooling
@@ -261,6 +262,10 @@ export function erf(x: TracerValue) {
 
 export function erfc(x: TracerValue) {
   return bind1(Primitive.Erfc, [promoteToFloat(x)]);
+}
+
+export function erfInv(x: TracerValue) {
+  return bind1(Primitive.ErfInv, [promoteToFloat(x)]);
 }
 
 export function sqrt(x: TracerValue) {

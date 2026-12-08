@@ -197,6 +197,17 @@ test("AluOp.Erfc", () => {
   expect(e3.evaluate({})).toBeCloseTo(1.84270079, 5);
 });
 
+test("AluOp.ErfInv", () => {
+  const input = AluExp.variable(DType.Float32, "x");
+  const e = AluExp.erfInv(input);
+  expect(e.op).toBe(AluOp.ErfInv);
+  expect(e.dtype).toBe(DType.Float32);
+  expect(e.evaluate({ x: 0.5 })).toBeCloseTo(0.47693628, 6);
+  expect(e.evaluate({ x: 1 - 2 ** -24 })).toBeCloseTo(3.83250686, 6);
+  expect(e.evaluate({ x: 2 })).toBeNaN();
+  expect(AluExp.erfInv(AluExp.f32(-1)).resolve()).toBe(-Infinity);
+});
+
 test("AluOp.Sqrt", () => {
   const e = AluExp.sqrt(AluExp.f32(16));
   expect(e.evaluate({})).toBe(4);
