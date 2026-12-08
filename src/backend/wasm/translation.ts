@@ -110,24 +110,28 @@ export function translateExp(
       } else if (op === AluOp.Cmpne) dty(cg, op, src[0].dtype).ne();
       else throw new UnsupportedOpError(op, dtype, "wasm");
     } else if (AluGroup.Unary.has(op)) {
-      // TODO: Our intrinsics are only implemented in f32 precision currently,
-      // so we cast to f32 first for other floating-point inputs.
-      const callFuncF32 = (func: number): void => {
+      // Intrinsics implemented only in f32 narrow and widen f64 at the call.
+      const mathF32 = (name: string): void => {
         if (dtype !== DType.Float32) {
           if (dtype === DType.Float64) cg.f32.demote_f64();
           else throw new UnsupportedOpError(op, dtype, "wasm");
         }
-        cg.call(func);
+        cg.call(funcs[name]);
         if (dtype === DType.Float64) cg.f64.promote_f32();
       };
-      if (op === AluOp.Sin) (gen(src[0]), callFuncF32(funcs.sin));
-      else if (op === AluOp.Cos) (gen(src[0]), callFuncF32(funcs.cos));
-      else if (op === AluOp.Asin) (gen(src[0]), callFuncF32(funcs.asin));
-      else if (op === AluOp.Atan) (gen(src[0]), callFuncF32(funcs.atan));
-      else if (op === AluOp.Exp) (gen(src[0]), callFuncF32(funcs.exp));
-      else if (op === AluOp.Log) (gen(src[0]), callFuncF32(funcs.log));
-      else if (op === AluOp.Erf) (gen(src[0]), callFuncF32(funcs.erf));
-      else if (op === AluOp.Erfc) (gen(src[0]), callFuncF32(funcs.erfc));
+      const mathGeneric = (name: string): void => {
+        if (dtype === DType.Float32) cg.call(funcs[name]);
+        else if (dtype === DType.Float64) cg.call(funcs[`${name}64`]);
+        else throw new UnsupportedOpError(op, dtype, "wasm");
+      };
+      if (op === AluOp.Sin) (gen(src[0]), mathF32("sin"));
+      else if (op === AluOp.Cos) (gen(src[0]), mathF32("cos"));
+      else if (op === AluOp.Asin) (gen(src[0]), mathF32("asin"));
+      else if (op === AluOp.Atan) (gen(src[0]), mathF32("atan"));
+      else if (op === AluOp.Exp) (gen(src[0]), mathGeneric("exp"));
+      else if (op === AluOp.Log) (gen(src[0]), mathGeneric("log"));
+      else if (op === AluOp.Erf) (gen(src[0]), mathF32("erf"));
+      else if (op === AluOp.Erfc) (gen(src[0]), mathF32("erfc"));
       else if (op === AluOp.Sqrt) (gen(src[0]), dtyF(cg, op, dtype).sqrt());
       else if (op === AluOp.Reciprocal) {
         const dt = dtyF(cg, op, dtype);

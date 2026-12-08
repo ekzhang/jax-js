@@ -2,193 +2,306 @@
 
 import { CodeGenerator } from "./wasmblr";
 
-/** Given a local `x`, evaluate `sum[i](a_i * x^i)` and push to stack. */
-function _poly(cg: CodeGenerator, x: number, as: number[]): void {
-  if (as.length === 0) throw new Error("_poly needs at least one coefficient");
-  cg.f32.const(as[as.length - 1]);
-  for (let i = as.length - 2; i >= 0; i--) {
+type WasmFloat = CodeGenerator["f32"] | CodeGenerator["f64"];
+
+/** Given a local x, evaluate sum[i](a[i] * x^i) and push the result. */
+function _poly(
+  cg: CodeGenerator,
+  x: number,
+  a: number[],
+  float: WasmFloat = cg.f32,
+): void {
+  if (a.length === 0) throw new Error("_poly needs at least one coefficient");
+  float.const(a[a.length - 1]);
+  for (let i = a.length - 2; i >= 0; i--) {
     cg.local.get(x);
-    cg.f32.mul();
-    if (as[i] !== 0) {
-      cg.f32.const(as[i]);
-      cg.f32.add();
+    float.mul();
+    if (a[i] !== 0) {
+      float.const(a[i]);
+      float.add();
     }
   }
 }
 
-/**
- * Approximate e^x.
- *
- * Method: range-reduce x = k*ln2 + r with k = round(x/ln2), |r|<=~0.3466
- *         then e^x = 2^k * P(r), where P is 5th-order poly (Taylor).
- */
-export function wasm_exp(cg: CodeGenerator): number {
-  return cg.function([cg.f32], [cg.f32], () => {
-    const k_f = cg.local.declare(cg.f32);
+/** Approximate exp(x) as 2^k * (1 + r + r^2 * P(r)), with |r| <= ln(2)/2. */
+export function wasm_exp(cg: CodeGenerator, f64 = false): number {
+  const float = f64 ? cg.f64 : cg.f32;
+  const bias = f64 ? 1023 : 127;
+  // Smallest exponent k for which the result can round to a nonzero value.
+  const minExponent = f64 ? -1075 : -150;
+  // Scaling up first keeps 2^k normal even at the bottom of the subnormal range.
+  const subnormalShift = f64 ? 54 : 24;
+  // Split ln(2) so k * ln2Hi is exact throughout the nonzero, finite range.
+  const ln2Hi = f64 ? 0.6931471803691238 : 0.693359375;
+  const ln2Lo = f64 ? 1.9082149292705877e-10 : -2.1219444e-4;
+  const coefficients = f64
+    ? [
+        1 / 2,
+        1 / 6,
+        1 / 24,
+        1 / 120,
+        1 / 720,
+        1 / 5040,
+        1 / 40320,
+        1 / 362880,
+        1 / 3628800,
+        1 / 39916800,
+        1 / 479001600,
+        1 / 6227020800,
+      ]
+    : [
+        // Cephes expf polynomial for the reduced interval.
+        0.5, 1.6666665459e-1, 4.1665795894e-2, 8.3334519073e-3, 1.3981999507e-3,
+        1.98756915e-4,
+      ];
+  return cg.function([float], [float], () => {
+    const kFloat = cg.local.declare(float);
     const k = cg.local.declare(cg.i32);
-    const r = cg.local.declare(cg.f32);
-    const p = cg.local.declare(cg.f32);
-    const scale = cg.local.declare(cg.f32);
+    const r = cg.local.declare(float);
+    const result = cg.local.declare(float);
+    const scale = (offset: number) => {
+      cg.local.get(k);
+      cg.i32.const(bias + offset);
+      cg.i32.add();
+      if (f64) {
+        cg.i64.extend_i32_u();
+        cg.i64.const(52n);
+        cg.i64.shl();
+        cg.f64.reinterpret_i64();
+      } else {
+        cg.i32.const(23);
+        cg.i32.shl();
+        cg.f32.reinterpret_i32();
+      }
+    };
 
-    // k = nearest(x / ln2)
     cg.local.get(0);
-    cg.f32.const(1 / Math.LN2);
-    cg.f32.mul();
-    cg.f32.nearest();
-    cg.local.tee(k_f);
-    cg.i32.trunc_sat_f32_s();
+    float.const(Math.LOG2E);
+    float.mul();
+    float.nearest();
+    cg.local.tee(kFloat);
+    if (f64) cg.i32.trunc_sat_f64_s();
+    else cg.i32.trunc_sat_f32_s();
     cg.local.set(k);
 
-    // Handle overflow: if k > 127, return Infinity
-    cg.local.get(k);
-    cg.i32.const(127);
-    cg.i32.gt_s();
-    cg.if(cg.void);
-    {
-      cg.f32.const(Infinity);
-      cg.return();
-    }
-    cg.end();
-
-    // Handle underflow: if k < -126, return 0
-    cg.local.get(k);
-    cg.i32.const(-126);
-    cg.i32.lt_s();
-    cg.if(cg.void);
-    {
-      cg.f32.const(0.0);
-      cg.return();
-    }
-    cg.end();
-
-    // r = x - k*ln2
+    // r = (x - k * ln2Hi) - k * ln2Lo.
     cg.local.get(0);
-    cg.local.get(k_f);
-    cg.f32.const(Math.LN2);
-    cg.f32.mul();
-    cg.f32.sub();
+    cg.local.get(kFloat);
+    float.const(ln2Hi);
+    float.mul();
+    float.sub();
+    cg.local.get(kFloat);
+    float.const(ln2Lo);
+    float.mul();
+    float.sub();
     cg.local.set(r);
 
-    // Taylor series: exp(r) = sum[k] r^k / k!
-    _poly(cg, r, [1, 1, 1 / 2, 1 / 6, 1 / 24, 1 / 120, 1 / 720]);
-    cg.local.set(p);
+    _poly(cg, r, coefficients, float);
+    cg.local.get(r);
+    cg.local.get(r);
+    float.mul();
+    float.mul();
+    cg.local.get(r);
+    float.add();
+    float.const(1);
+    float.add();
+    cg.local.set(result);
 
-    // scale = 2^k via exponent bits: ((k + 127) << 23)
+    // For ordinary results, one bit-constructed power of two is enough.
     cg.local.get(k);
-    cg.i32.const(127);
+    cg.i32.const(bias - 1);
     cg.i32.add();
-    cg.i32.const(23);
-    cg.i32.shl();
-    cg.f32.reinterpret_i32();
-    cg.local.set(scale);
+    cg.i32.const(2 * bias - 1);
+    cg.i32.gt_u();
+    cg.if(cg.void);
+    {
+      cg.local.get(k);
+      cg.i32.const(bias);
+      cg.i32.gt_s();
+      cg.if(cg.void);
+      {
+        cg.local.get(k);
+        cg.i32.const(bias + 1);
+        cg.i32.gt_s();
+        cg.if(cg.void);
+        {
+          float.const(Infinity);
+          cg.return();
+        }
+        cg.end();
 
-    // result = P(r) * 2^k
-    cg.local.get(p);
-    cg.local.get(scale);
-    cg.f32.mul();
+        // k = bias + 1 can still have a finite result if the polynomial is < 1.
+        cg.local.get(result);
+        scale(-1);
+        float.mul();
+        float.const(2);
+        float.mul();
+        cg.return();
+      }
+      cg.end();
+
+      cg.local.get(k);
+      cg.i32.const(minExponent);
+      cg.i32.lt_s();
+      cg.if(cg.void);
+      {
+        float.const(0);
+        cg.return();
+      }
+      cg.end();
+
+      cg.local.get(result);
+      scale(subnormalShift);
+      float.mul();
+      float.const(2 ** -subnormalShift);
+      float.mul();
+      cg.return();
+    }
+    cg.end();
+
+    cg.local.get(result);
+    scale(0);
+    float.mul();
   });
 }
 
 /**
- * Approximate ln(x), x > 0.
- *
- * Method: decompose x = m * 2^e with m in [1,2), e integer (via bit ops)
- *         ln(x) = e*ln2 + ln(m);  use atanh-style series with t=(m-1)/(m+1)
- *         ln(m) ≈ 2*(t + t^3/3 + t^5/5 + t^7/7)
+ * Approximate ln(x). Choose x = m * 2^e with m near 1, so x just below 1
+ * stays in the same interval as x just above it and avoids cancellation.
  */
-export function wasm_log(cg: CodeGenerator): number {
-  return cg.function([cg.f32], [cg.f32], () => {
+export function wasm_log(cg: CodeGenerator, f64 = false): number {
+  const float = f64 ? cg.f64 : cg.f32;
+  const exponentShift = f64 ? 20 : 23;
+  const minNormal = f64 ? 0x00100000 : 0x00800000;
+  const infinity = f64 ? 0x7ff00000 : 0x7f800000;
+  // High word of sqrt(1/2), used as the lower bound of the mantissa interval.
+  const mantissaOffset = f64 ? 0x3fe6a09e : 0x3f3504f3;
+  const subnormalShift = f64 ? 54 : 24;
+  const coefficients = Array.from(
+    { length: f64 ? 11 : 5 },
+    (_, i) => 2 / (2 * i + 1),
+  );
+
+  return cg.function([float], [float], () => {
     const bits = cg.local.declare(cg.i32);
-    const e = cg.local.declare(cg.i32);
-    const m = cg.local.declare(cg.f32);
-    const t = cg.local.declare(cg.f32);
-    const t2 = cg.local.declare(cg.f32);
+    const exponent = cg.local.declare(cg.i32);
+    const adjustment = cg.local.declare(cg.i32);
+    const mantissa = cg.local.declare(float);
+    const t = cg.local.declare(float);
+    const t2 = cg.local.declare(float);
 
-    // Handle negative quickly: if x < 0 -> NaN
-    cg.local.get(0);
-    cg.f32.const(0.0);
-    cg.f32.lt();
-    cg.if(cg.void);
-    {
-      cg.f32.const(NaN);
-      cg.return();
-    }
-    cg.end();
+    const highBits = () => {
+      if (f64) {
+        cg.i64.reinterpret_f64();
+        cg.i64.const(32n);
+        cg.i64.shr_u();
+        cg.i32.wrap_i64();
+      } else {
+        cg.i32.reinterpret_f32();
+      }
+    };
 
-    // bits = reinterpret(x)
     cg.local.get(0);
-    cg.i32.reinterpret_f32();
+    highBits();
     cg.local.tee(bits);
-
-    // e = ((bits >> 23) & 0xff) - 127
-    cg.i32.const(23);
-    cg.i32.shr_u();
-    cg.i32.const(255);
-    cg.i32.and();
-    cg.i32.const(127);
+    cg.i32.const(minNormal);
     cg.i32.sub();
-    cg.local.set(e);
-
-    // If subnormal or zero, return -Infinity
-    cg.local.get(e);
-    cg.i32.const(-127);
-    cg.i32.eq();
+    cg.i32.const(infinity - minNormal);
+    cg.i32.ge_u();
     cg.if(cg.void);
     {
-      cg.f32.const(-Infinity);
-      cg.return();
-    }
-    cg.end();
-
-    // If Infinity or NaN, return x
-    cg.local.get(e);
-    cg.i32.const(128);
-    cg.i32.eq();
-    cg.if(cg.void);
-    {
+      // This branch covers everything outside the positive normal range.
       cg.local.get(0);
-      cg.return();
+      float.const(0);
+      float.eq();
+      cg.if(cg.void);
+      {
+        float.const(-Infinity);
+        cg.return();
+      }
+      cg.end();
+
+      cg.local.get(0);
+      float.const(0);
+      float.lt();
+      cg.if(cg.void);
+      {
+        float.const(NaN);
+        cg.return();
+      }
+      cg.end();
+
+      cg.local.get(bits);
+      cg.i32.const(infinity);
+      cg.i32.ge_u();
+      cg.if(cg.void);
+      {
+        cg.local.get(0); // +Infinity or NaN.
+        cg.return();
+      }
+      cg.end();
+
+      cg.local.get(0);
+      float.const(2 ** subnormalShift);
+      float.mul();
+      if (f64) cg.local.tee(0);
+      highBits();
+      cg.local.set(bits);
+      cg.i32.const(subnormalShift);
+      cg.local.set(adjustment);
     }
     cg.end();
 
-    // m_bits = (bits & 0x7fffff) | 0x3f800000  => m in [1,2)
     cg.local.get(bits);
-    cg.i32.const(0x7fffff);
-    cg.i32.and();
-    cg.i32.const(0x3f800000);
-    cg.i32.or();
-    cg.f32.reinterpret_i32();
-    cg.local.set(m);
+    cg.i32.const(mantissaOffset);
+    cg.i32.sub();
+    cg.i32.const(exponentShift);
+    cg.i32.shr_s();
+    cg.local.set(exponent);
 
-    // t = (m - 1) / (m + 1)
-    cg.local.get(m);
-    cg.f32.const(1.0);
-    cg.f32.sub();
-    cg.local.get(m);
-    cg.f32.const(1.0);
-    cg.f32.add();
-    cg.f32.div();
-    cg.local.set(t);
+    // Subtract the exponent in the bit representation to form m exactly.
+    if (f64) {
+      cg.local.get(0);
+      cg.i64.reinterpret_f64();
+      cg.local.get(exponent);
+      cg.i64.extend_i32_s();
+      cg.i64.const(52n);
+      cg.i64.shl();
+      cg.i64.sub();
+      cg.f64.reinterpret_i64();
+    } else {
+      cg.local.get(bits);
+      cg.local.get(exponent);
+      cg.i32.const(23);
+      cg.i32.shl();
+      cg.i32.sub();
+      cg.f32.reinterpret_i32();
+    }
+    cg.local.set(mantissa);
 
-    // powers of t
+    // ln(m) = 2 * atanh(t), where |t| <= 0.172.
+    cg.local.get(mantissa);
+    float.const(1);
+    float.sub();
+    cg.local.get(mantissa);
+    float.const(1);
+    float.add();
+    float.div();
+    cg.local.tee(t);
     cg.local.get(t);
+    float.mul();
+    cg.local.set(t2);
+
+    _poly(cg, t2, coefficients, float);
     cg.local.get(t);
-    cg.f32.mul();
-    cg.local.set(t2); // t^2
-
-    // lnm ≈ 2 * ( t + t^3/3 + t^5/5 + t^7/7 )
-    _poly(cg, t2, [2, 2 / 3, 2 / 5, 2 / 7]);
-    cg.local.get(t);
-    cg.f32.mul();
-
-    // el2 = e * ln2
-    cg.local.get(e);
-    cg.f32.convert_i32_s();
-    cg.f32.const(Math.LN2);
-    cg.f32.mul();
-
-    // ln(x) ≈ e*ln2 + ln(m)
-    cg.f32.add();
+    float.mul();
+    cg.local.get(exponent);
+    cg.local.get(adjustment);
+    cg.i32.sub();
+    float.convert_i32_s();
+    float.const(Math.LN2);
+    float.mul();
+    float.add();
   });
 }
 

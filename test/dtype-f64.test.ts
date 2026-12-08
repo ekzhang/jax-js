@@ -92,6 +92,70 @@ suite.each(devices)("device:%s", (device) => {
     expect(b).toBeCloseTo(1e-15, 15);
   });
 
+  test("compiled exp and log preserve f64 range and precision", () => {
+    const cases = [
+      {
+        op: np.exp,
+        reference: Math.exp,
+        inputs: [-Infinity, -746, -745, -100, 1e-10, 100, 709.5, 710, NaN],
+      },
+      {
+        op: np.log,
+        reference: Math.log,
+        inputs: [
+          -1,
+          -0,
+          Number.MIN_VALUE,
+          1e-100,
+          1 - 2 ** -53,
+          1,
+          1 + 2 ** -52,
+          1e100,
+          Infinity,
+          NaN,
+        ],
+      },
+    ];
+    for (const { op, reference, inputs } of cases) {
+      const values = Float64Array.from(
+        { length: 256 },
+        (_, i) => inputs[i % inputs.length],
+      );
+      const actual = jit(op)(np.array(values)).dataSync();
+      expect(actual).toBeInstanceOf(Float64Array);
+      for (const [i, input] of inputs.entries()) {
+        const expected = reference(input);
+        if (expected !== 0 && Number.isFinite(expected)) {
+          expect(actual[i] / expected).toBeCloseTo(1, 14);
+        } else {
+          expect(actual[i]).toBe(expected);
+        }
+      }
+    }
+  });
+
+  test("compiled exp and log can mix f32 and f64 in one expression", () => {
+    const f32 = Float32Array.from({ length: 256 }, (_, i) => (i % 2 ? 2 : 0.5));
+    const f64 = Float64Array.from({ length: 256 }, (_, i) =>
+      i % 2 ? 100 : 1e-100,
+    );
+    const combined = jit((x: np.Array, y: np.Array) =>
+      np
+        .exp(x.ref)
+        .astype(np.float64)
+        .mul(np.exp(y.ref))
+        .add(np.log(x).astype(np.float64).mul(np.log(y))),
+    );
+    const actual = combined(np.array(f32), np.array(f64)).dataSync();
+    expect(actual).toBeInstanceOf(Float64Array);
+    for (let i = 0; i < 2; i++) {
+      const expected =
+        Math.fround(Math.exp(f32[i])) * Math.exp(f64[i]) +
+        Math.fround(Math.log(f32[i])) * Math.log(f64[i]);
+      expect(actual[i] / expected).toBeCloseTo(1, 6);
+    }
+  });
+
   test("polyder() keeps f64 dtype", () => {
     const p = np.array([1.5, 2.5, 3.5], { dtype: np.float64 });
     const y = np.polyder(p);
