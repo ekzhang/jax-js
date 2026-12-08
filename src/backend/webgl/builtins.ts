@@ -100,6 +100,26 @@ float erfinv(float x) {
   return uintBitsToFloat(sign_bit | floatBitsToUint(result));
 }`;
 
+// Compare encodings so subnormals and signed zeros never enter float arithmetic.
+export const nextafterSrc = `
+float nextafter_f32(float x, float y) {
+  uint x_bits = floatBitsToUint(x);
+  uint y_bits = floatBitsToUint(y);
+  uint x_magnitude = x_bits & 0x7fffffffu;
+  uint y_magnitude = y_bits & 0x7fffffffu;
+  if (x_magnitude > 0x7f800000u || y_magnitude > 0x7f800000u) {
+    return uintBitsToFloat(0x7fc00000u);
+  }
+  if (x_bits == y_bits || (x_magnitude | y_magnitude) == 0u) {
+    return y;
+  }
+  if (x_magnitude == 0u) {
+    return uintBitsToFloat((y_bits & 0x80000000u) | 1u);
+  }
+  bool away = ((x_bits ^ y_bits) & 0x80000000u) == 0u && x_magnitude < y_magnitude;
+  return uintBitsToFloat(away ? x_bits + 1u : x_bits - 1u);
+}`;
+
 // GLSL ES 3.00 does not provide bitCount(), unlike desktop GLSL.
 export const bitCountSrc = `
 int bitCountFallback(uint value) {

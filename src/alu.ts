@@ -210,6 +210,9 @@ export class AluExp implements FpHashable {
   static max(a: AluExp, b: AluExp): AluExp {
     return new AluExp(AluOp.Max, a.dtype, [a, b]);
   }
+  static nextafter(a: AluExp, b: AluExp): AluExp {
+    return new AluExp(AluOp.Nextafter, a.dtype, [a, b]);
+  }
   static bitCombine(a: AluExp, b: AluExp, mode: "and" | "or" | "xor"): AluExp {
     return new AluExp(AluOp.BitCombine, a.dtype, [a, b], mode);
   }
@@ -1145,6 +1148,8 @@ export class AluExp implements FpHashable {
           return Math.min(x, y);
         case AluOp.Max:
           return Math.max(x, y);
+        case AluOp.Nextafter:
+          return nextafterScalar(this.dtype, x, y);
         case AluOp.BitCombine: {
           let r: number;
           if (this.arg === "and") r = x & y;
@@ -1448,6 +1453,7 @@ export enum AluOp {
   Mod = "Mod",
   Min = "Min",
   Max = "Max",
+  Nextafter = "Nextafter",
 
   Sin = "Sin",
   Cos = "Cos",
@@ -1501,6 +1507,40 @@ function toArithmetic(dtype: DType, value: number): number {
   }
 }
 
+const nextafterBits = new DataView(new ArrayBuffer(8));
+
+function nextafterScalar(dtype: DType, x: number, toward: number): number {
+  x = toArithmetic(dtype, x);
+  toward = toArithmetic(dtype, toward);
+  if (Number.isNaN(x) || Number.isNaN(toward)) return NaN;
+  if (x === toward) return toward;
+  if (x === 0) {
+    const smallest =
+      dtype === DType.Float16
+        ? 2 ** -24
+        : dtype === DType.Float32
+          ? 2 ** -149
+          : Number.MIN_VALUE;
+    return toward < 0 ? -smallest : smallest;
+  }
+
+  // The bit pattern increases with magnitude on either side of zero.
+  const step = x < toward === x > 0 ? 1 : -1;
+  if (dtype === DType.Float16) {
+    nextafterBits.setFloat16(0, x);
+    nextafterBits.setUint16(0, nextafterBits.getUint16(0) + step);
+    return nextafterBits.getFloat16(0);
+  }
+  if (dtype === DType.Float32) {
+    nextafterBits.setFloat32(0, x);
+    nextafterBits.setUint32(0, nextafterBits.getUint32(0) + step);
+    return nextafterBits.getFloat32(0);
+  }
+  nextafterBits.setFloat64(0, x);
+  nextafterBits.setBigUint64(0, nextafterBits.getBigUint64(0) + BigInt(step));
+  return nextafterBits.getFloat64(0);
+}
+
 export const evalTyped = {
   [AluOp.Add](dtype: DType, a: number, b: number): number {
     if (dtype === DType.Bool) return Number(a || b);
@@ -1526,6 +1566,7 @@ export const AluGroup = {
     AluOp.Mod,
     AluOp.Min,
     AluOp.Max,
+    AluOp.Nextafter,
     AluOp.BitCombine,
     AluOp.BitShift,
   ]),
@@ -1556,6 +1597,7 @@ export const AluGroup = {
   ]),
   Reduce: new Set([AluOp.Add, AluOp.Mul, AluOp.Min, AluOp.Max]),
   RequiredFloat: new Set([
+    AluOp.Nextafter,
     AluOp.Sin,
     AluOp.Cos,
     AluOp.Asin,

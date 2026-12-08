@@ -306,6 +306,77 @@ export function wasm_log(cg: CodeGenerator, f64 = false): number {
   });
 }
 
+/** Return the next floating-point value from x toward y. */
+export function wasm_nextafter(cg: CodeGenerator, f64 = false): number {
+  const float = f64 ? cg.f64 : cg.f32;
+  return cg.function([float, float], [float], () => {
+    cg.local.get(0);
+    cg.local.get(0);
+    float.ne();
+    cg.local.get(1);
+    cg.local.get(1);
+    float.ne();
+    cg.i32.or();
+    cg.if(cg.void);
+    {
+      float.const(NaN);
+      cg.return();
+    }
+    cg.end();
+
+    // WebAssembly comparisons preserve subnormals. For equal values, return y
+    // so nextafter(+0, -0) and nextafter(-0, +0) keep the target's sign.
+    cg.local.get(0);
+    cg.local.get(1);
+    float.eq();
+    cg.if(cg.void);
+    {
+      cg.local.get(1);
+      cg.return();
+    }
+    cg.end();
+
+    cg.local.get(0);
+    float.const(0);
+    float.eq();
+    cg.if(cg.void);
+    {
+      float.const(f64 ? Number.MIN_VALUE : 2 ** -149);
+      cg.local.get(1);
+      float.copysign();
+      cg.return();
+    }
+    cg.end();
+
+    // Subtract -1 to increase the bit-pattern magnitude, or 1 to decrease it.
+    cg.local.get(0);
+    if (f64) {
+      cg.i64.reinterpret_f64();
+      cg.i64.const(-1n);
+      cg.i64.const(1n);
+    } else {
+      cg.i32.reinterpret_f32();
+      cg.i32.const(-1);
+      cg.i32.const(1);
+    }
+    cg.local.get(0);
+    cg.local.get(1);
+    float.lt();
+    cg.local.get(0);
+    float.const(0);
+    float.lt();
+    cg.i32.xor();
+    cg.select();
+    if (f64) {
+      cg.i64.sub();
+      cg.f64.reinterpret_i64();
+    } else {
+      cg.i32.sub();
+      cg.f32.reinterpret_i32();
+    }
+  });
+}
+
 /**
  * Common helper to approximate sin(x) and cos(x).
  *

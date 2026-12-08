@@ -3037,7 +3037,7 @@ suite.each(devices)("device:%s", (device) => {
   suite("jax.numpy.nextafter()", () => {
     test("steps one float32 toward broadcast targets under jit", () => {
       const x = np.array([[-1], [1]], { dtype: np.int32 });
-      const toward = np.array([-2, -1, 1, 2]);
+      const toward = np.array([-2, -1, 1, 2], { dtype: np.int32 });
       const y = jit(np.nextafter)(x, toward);
       expect(y.dtype).toBe(np.float32);
       expect(y.js()).toEqual([

@@ -952,6 +952,9 @@ export class Array extends Tracer {
       [Primitive.Max]([x, y]) {
         return [x.#binary(AluOp.Max, y)];
       },
+      [Primitive.Nextafter]([x, y]) {
+        return [x.#binary(AluOp.Nextafter, y)];
+      },
       [Primitive.BitCombine]([x, y], { op }) {
         const custom = (src: AluExp[]) => AluExp.bitCombine(src[0], src[1], op);
         return [Array.#naryCustom("bit_combine", custom, [x, y])];

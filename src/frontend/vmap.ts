@@ -271,6 +271,7 @@ const vmapRules: Partial<{ [P in Primitive]: VmapRule<P> }> = {
   [Primitive.Mod]: broadcastBatcher(Primitive.Mod),
   [Primitive.Min]: broadcastBatcher(Primitive.Min),
   [Primitive.Max]: broadcastBatcher(Primitive.Max),
+  [Primitive.Nextafter]: broadcastBatcher(Primitive.Nextafter),
   [Primitive.BitCombine]: broadcastBatcher(Primitive.BitCombine),
   [Primitive.BitShift]: broadcastBatcher(Primitive.BitShift),
   [Primitive.BitCount]: unopBatcher(Primitive.BitCount),

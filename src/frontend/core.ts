@@ -43,6 +43,7 @@ export enum Primitive {
   Mod = "mod", // uses sign of numerator, C-style, matches JS but not Python
   Min = "min",
   Max = "max",
+  Nextafter = "nextafter",
   BitCombine = "bit_combine",
   BitShift = "bit_shift",
   BitCount = "bit_count",
@@ -186,6 +187,10 @@ export function min(x: TracerValue, y: TracerValue) {
 
 export function max(x: TracerValue, y: TracerValue) {
   return bind1(Primitive.Max, [x, y]);
+}
+
+export function nextafter(x: TracerValue, y: TracerValue) {
+  return bind1(Primitive.Nextafter, [x, y]);
 }
 
 export function bitCombine(
