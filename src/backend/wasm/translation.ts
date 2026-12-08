@@ -132,7 +132,7 @@ export function translateExp(
       else if (op === AluOp.Log) (gen(src[0]), mathGeneric("log"));
       else if (op === AluOp.Erf) (gen(src[0]), mathF32("erf"));
       else if (op === AluOp.Erfc) (gen(src[0]), mathF32("erfc"));
-      else if (op === AluOp.ErfInv) (gen(src[0]), mathGeneric("erfInv"));
+      else if (op === AluOp.ErfInv) (gen(src[0]), mathF32("erfInv"));
       else if (op === AluOp.Sqrt) (gen(src[0]), dtyF(cg, op, dtype).sqrt());
       else if (op === AluOp.Reciprocal) {
         const dt = dtyF(cg, op, dtype);

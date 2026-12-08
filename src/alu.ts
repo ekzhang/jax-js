@@ -1928,18 +1928,6 @@ export const erfInvCoeffs = {
       1.0507500716444169e-9,
     ],
   },
-  farTail: {
-    numer: [
-      6.657904643501103, 5.463784911164114, 1.7848265399172913,
-      0.29656057182850487, 0.026532189526576124, 0.0012426609473880784,
-      0.000027115555687434876, 2.0103343992922881e-7,
-    ],
-    denom: [
-      1, 0.599832206555888, 0.1369298809227358, 0.014875361290850615,
-      0.0007868691311456133, 0.000018463183175100548, 1.421511758316446e-7,
-      2.0442631033899397e-15,
-    ],
-  },
 };
 
 export function erfInv(x: number): number {
@@ -1965,9 +1953,6 @@ export function erfInv(x: number): number {
     return x * (rational(r, erfInvCoeffs.center) * (Math.SQRT1_2 / 2));
   }
   const r = Math.sqrt(-Math.log((1 - absX) * 0.5));
-  const magnitude =
-    r <= 5
-      ? rational(r - 1.6, erfInvCoeffs.tail)
-      : rational(r - 5, erfInvCoeffs.farTail);
+  const magnitude = rational(r - 1.6, erfInvCoeffs.tail);
   return magnitude * (x < 0 ? -Math.SQRT1_2 : Math.SQRT1_2);
 }

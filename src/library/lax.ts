@@ -520,6 +520,7 @@ export function erfc(x: ArrayLike): Array {
  * The elementwise inverse error function.
  *
  * Returns signed infinity at ±1 and NaN outside [-1, 1].
+ * On WASM, float64 inputs are evaluated at float32 precision.
  */
 export function erfInv(x: ArrayLike): Array {
   return core.erfInv(x) as Array;

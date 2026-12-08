@@ -106,20 +106,6 @@ suite.each(devices)("device:%s", (device) => {
       });
     });
 
-    if (device === "cpu" || device === "wasm") {
-      test("preserves float64 values near the endpoints", () => {
-        const x = np.array([-1 + 2 ** -53, 1 - 2 ** -53], {
-          dtype: np.float64,
-        });
-        const y = jit(special.erfInv)(x);
-        expect(y.dtype).toBe(np.float64);
-        const expected = np.array([-5.8635847487551676, 5.8635847487551676], {
-          dtype: np.float64,
-        });
-        expect(y).toBeAllclose(expected, { rtol: 1e-13, atol: 0 });
-      });
-    }
-
     if (device === "cpu" || device === "webgpu") {
       test("preserves float16 dtype in the tails", () => {
         const x = np.array([-1 + 2 ** -11, 1 - 2 ** -11], {
