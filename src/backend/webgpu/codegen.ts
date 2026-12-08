@@ -3,7 +3,7 @@
 import { erfSrc, threefrySrc } from "./builtins";
 import { AluExp, AluGroup, AluOp, DType, isFloatDtype } from "../../alu";
 import { UnsupportedOpError } from "../../backend";
-import { mapSetUnion, strip1 } from "../../utils";
+import { floatLiteral, mapSetUnion, strip1 } from "../../utils";
 
 export interface ShaderInfo {
   code: string; // WGSL shader source code.
@@ -118,13 +118,13 @@ export function constToWgsl(dtype: DType, value: any): string {
   if (dtype === DType.Float32) {
     if (Number.isNaN(value)) return "nan()";
     if (!Number.isFinite(value)) return value > 0 ? "inf()" : "-inf()";
-    return "f32(" + value.toString() + ")";
+    return "f32(" + floatLiteral(value) + ")";
   }
   if (dtype === DType.Float16) {
     if (Number.isNaN(value)) return "f16(nan())";
     if (!Number.isFinite(value))
       return value > 0 ? "f16(inf())" : "f16(-inf())";
-    return "f16(" + value.toString() + ")";
+    return "f16(" + floatLiteral(value) + ")";
   }
   throw new Error(`Unsupported const dtype: ${dtype}`);
 }

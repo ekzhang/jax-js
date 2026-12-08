@@ -10,7 +10,7 @@ import {
 } from "../backend";
 import { Routine } from "../routine";
 import { tuneNullopt } from "../tuner";
-import { DEBUG, range, strip1 } from "../utils";
+import { DEBUG, floatLiteral, range, strip1 } from "../utils";
 import { bitCountSrc, erfSrc, threefrySrc } from "./webgl/builtins";
 
 /** Information about a compiled WebGL shader program. */
@@ -633,7 +633,7 @@ function constToGlsl(dtype: DType, value: number): string {
           ? "uintBitsToFloat(0x7f800000u)"
           : "uintBitsToFloat(0xff800000u)";
       }
-      return "float(" + value.toString() + ")";
+      return "float(" + floatLiteral(value) + ")";
     default:
       throw new Error(`Unsupported dtype for WebGL constant: ${dtype}`);
   }
