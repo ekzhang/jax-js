@@ -546,8 +546,10 @@ function pipelineSubmit(
 ) {
   const { data: pipelines, source } = exe;
   const commandEncoder = device.createCommandEncoder();
-  // Temporary buffers shared by the shaders of one routine, freed after submit.
-  let scratch: GPUBuffer[] | null = null;
+  // The shaders of one executable bind the same buffers, and bind group
+  // layouts with equal entries are interchangeable, so bind groups are shared.
+  let bindGroup: GPUBindGroup | null = null;
+  let scratchBindGroup: GPUBindGroup | null = null;
   for (const { pipeline, ...shader } of pipelines) {
     if (
       inputs.length !== shader.numInputs ||
@@ -567,7 +569,7 @@ function pipelineSubmit(
     if (filteredPasses.length === 0) continue; // No work to do.
 
     const slot = maybeAcquireTracingSlot(device);
-    const bindGroup = device.createBindGroup({
+    bindGroup ??= device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: [
         ...inputs.map((buffer, i) => ({
@@ -597,21 +599,20 @@ function pipelineSubmit(
       });
     }
 
-    let scratchBindGroup: GPUBindGroup | null = null;
-    if (shader.scratch) {
-      scratch ??= shader.scratch.map((size) =>
-        device.createBuffer({
-          size: Math.max(4, Math.ceil(size / 4) * 4),
-          usage: GPUBufferUsage.STORAGE,
-        }),
+    if (shader.scratch && !scratchBindGroup) {
+      const scratch = deviceScratch(
+        device,
+        shader.scratch,
+        pipeline.getBindGroupLayout(shader.hasUniform ? 2 : 1),
       );
-      scratchBindGroup = device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(shader.hasUniform ? 2 : 1),
-        entries: scratch.map((buffer, i) => ({
-          binding: i,
-          resource: { buffer },
-        })),
-      });
+      shader.scratch.forEach((size, i) =>
+        commandEncoder.clearBuffer(
+          scratch.buffers[i],
+          0,
+          Math.ceil(size / 4) * 4,
+        ),
+      );
+      scratchBindGroup = scratch.bindGroup;
     }
 
     for (let i = 0; i < filteredPasses.length; i++) {
@@ -633,7 +634,7 @@ function pipelineSubmit(
       passEncoder.setBindGroup(0, bindGroup);
       if (uniformBindGroup)
         passEncoder.setBindGroup(1, uniformBindGroup, [i * uniformAlignment]);
-      if (scratchBindGroup)
+      if (shader.scratch)
         passEncoder.setBindGroup(shader.hasUniform ? 2 : 1, scratchBindGroup);
       passEncoder.dispatchWorkgroups(grid[0], grid[1]);
       passEncoder.end();
@@ -645,8 +646,51 @@ function pipelineSubmit(
   }
 
   device.queue.submit([commandEncoder.finish()]);
-  // Destruction waits for the submitted work that uses these buffers.
-  if (scratch) for (const buffer of scratch) buffer.destroy();
+}
+
+type DeviceScratch = { buffers: GPUBuffer[]; bindGroup: GPUBindGroup };
+const scratchByDevice = new WeakMap<GPUDevice, DeviceScratch>();
+
+/**
+ * Scratch buffers of at least the given sizes and their bind group, kept per
+ * device and grown as needed. The queue runs submissions in order, so routines
+ * can share them. Only call this before encoding any pass that uses them: a
+ * replaced buffer is destroyed, which work already submitted tolerates but an
+ * open encoder does not.
+ */
+function deviceScratch(
+  device: GPUDevice,
+  sizes: number[],
+  layout: GPUBindGroupLayout,
+): DeviceScratch {
+  let scratch = scratchByDevice.get(device);
+  const fits =
+    scratch?.buffers.length === sizes.length &&
+    sizes.every((size, i) => scratch!.buffers[i].size >= size);
+  if (!scratch || !fits) {
+    const buffers = sizes.map((size, i) => {
+      const old = scratch?.buffers[i];
+      const bytes = Math.max(4, Math.ceil(size / 4) * 4, old?.size ?? 0);
+      if (old && old.size >= bytes) return old;
+      old?.destroy();
+      return device.createBuffer({
+        size: bytes,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+    });
+    scratch = {
+      buffers,
+      bindGroup: device.createBindGroup({
+        layout,
+        entries: buffers.map((buffer, i) => ({
+          binding: i,
+          resource: { buffer },
+        })),
+      }),
+    };
+    scratchByDevice.set(device, scratch);
+  }
+  return scratch;
 }
 
 function combineUniforms(
