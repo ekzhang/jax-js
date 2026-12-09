@@ -31,7 +31,7 @@ import {
   routinePrimitives,
   ShapedArray,
 } from "./core";
-import { Jaxpr, Lit, Var } from "./jaxpr";
+import { Atom, Jaxpr, JaxprEqn, Lit, Var } from "./jaxpr";
 
 export type JitId = number;
 
@@ -267,6 +267,27 @@ type JitValue =
 
 const jitCompileCache = new Map<string, JitProgram>();
 
+/**
+ * Remove stop_gradient, an identity once differentiation is done (it is, by the
+ * time a program is compiled). Otherwise it counts as a real operation in the
+ * graph split, and an input it wraps is copied whenever several kernels read it,
+ * e.g. every frozen weight on every step of a fine-tune.
+ */
+function dropStopGradient(jaxpr: Jaxpr): Jaxpr {
+  if (!jaxpr.eqns.some((e) => e.primitive === Primitive.StopGradient))
+    return jaxpr;
+  const context = new Map<Var, Atom>();
+  const sub = (x: Atom) => (x instanceof Var ? (context.get(x) ?? x) : x);
+  const eqns: JaxprEqn[] = [];
+  for (const e of jaxpr.eqns) {
+    const inputs = e.inputs.map(sub);
+    if (e.primitive === Primitive.StopGradient)
+      context.set(e.outBinders[0], inputs[0]);
+    else eqns.push(new JaxprEqn(e.primitive, inputs, e.params, e.outBinders));
+  }
+  return new Jaxpr(jaxpr.inBinders, eqns, jaxpr.outs.map(sub));
+}
+
 export function jitCompile(backend: Backend, jaxpr: Jaxpr): JitProgram {
   const cacheKey = backend.type + "," + FpHash.hash(jaxpr);
 
@@ -277,7 +298,7 @@ export function jitCompile(backend: Backend, jaxpr: Jaxpr): JitProgram {
     console.info("=========== JIT Compile ===========\n" + jaxpr.toString());
   }
 
-  jaxpr = jaxpr.flatten().simplify();
+  jaxpr = dropStopGradient(jaxpr.flatten()).simplify();
   const nargs = jaxpr.inBinders.length;
   const builder = new JitProgramBuilder(backend, nargs);
 
@@ -1011,6 +1032,23 @@ function splitGraphDataflow(backend: Backend, jaxpr: Jaxpr): Set<Var> {
       }
     }
   }
+  // A chain of transposes, reshapes and broadcasts of a program input costs
+  // nothing to recompute in each kernel that reads it, unlike a copy.
+  const isViewOfInput = (eqn: JaxprEqn): boolean => {
+    for (let e = eqn; ; ) {
+      if (
+        e.primitive !== Primitive.Transpose &&
+        e.primitive !== Primitive.Reshape &&
+        e.primitive !== Primitive.Broadcast
+      )
+        return false;
+      const input = e.inputs[0];
+      if (!(input instanceof Var)) return false;
+      const d = varToDefn.get(input);
+      if (d === undefined) return jaxpr.inBinders.includes(input);
+      e = jaxpr.eqns[d];
+    }
+  };
   for (let i = jaxpr.eqns.length - 1; i >= 0; i--) {
     const eqn = jaxpr.eqns[i];
     if (
@@ -1035,7 +1073,10 @@ function splitGraphDataflow(backend: Backend, jaxpr: Jaxpr): Set<Var> {
         }
       }
     }
-    if (reach.size > 1) {
+    if (reach.size > 1 && isViewOfInput(eqn)) {
+      // Each consumer reads the input through the view, so nothing is copied.
+      continue;
+    } else if (reach.size > 1) {
       for (const v of eqn.outBinders) {
         blackNodes.add(v);
         p1NextBlack.set(v, v);

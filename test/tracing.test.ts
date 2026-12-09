@@ -2,16 +2,18 @@ import {
   grad,
   jit,
   jvp,
+  lax,
   linearize,
   makeJaxpr,
   nn,
   numpy as np,
+  setDebug,
   tree,
   valueAndGrad,
   vjp,
   vmap,
 } from "@jax-js/jax";
-import { expect, suite, test } from "vitest";
+import { expect, suite, test, vi } from "vitest";
 
 suite("jax.makeJaxpr()", () => {
   test("tracks a nullary function", () => {
@@ -631,6 +633,45 @@ suite("jax.jit()", () => {
   test("jvp-of-jit", () => {
     const f = jit((x: np.Array) => x.ref.mul(x));
     expect(jvp(f, [3], [1])).toBeAllclose([9, 6]);
+  });
+
+  test("grad-of-jit keeps stopGradient", () => {
+    const f = jit((x: np.Array) => lax.stopGradient(x.ref).mul(x));
+    expect(f(3)).toBeAllclose(9);
+    expect(grad(f)(3)).toBeAllclose(3);
+  });
+
+  test("reads non-differentiated inputs and their views in place", () => {
+    // A fine-tuning step: w is frozen, so valueAndGrad wraps it in
+    // stopGradient, and the forward and backward matmuls read its transposes.
+    const f = (p: np.Array, w: np.Array) => np.sum(np.dot(np.dot(p, w.ref), w));
+    const x = np
+      .arange(64 * 64)
+      .astype(np.float32)
+      .reshape([64, 64]);
+    const p = x.ref.div(4096);
+    const w = x.mul(-1 / 4096);
+    const [v0, g0] = valueAndGrad(f)(p.ref, w.ref);
+
+    const logs: string[] = [];
+    const spy = vi
+      .spyOn(console, "info")
+      .mockImplementation((s) => void logs.push(String(s)));
+    setDebug(4);
+    try {
+      const [v1, g1] = jit(valueAndGrad(f))(p, w);
+      expect(v1).toBeAllclose(v0);
+      expect(g1).toBeAllclose(g0);
+    } finally {
+      setDebug(0);
+      spy.mockRestore();
+    }
+    // No kernel copies w (input 1) without computing anything.
+    const program = logs.find((l) => l.includes("steps =")) ?? "";
+    expect(program).not.toBe("");
+    expect(program).not.toMatch(
+      /execute \(0: %1\) -> %\d+, kernel\n\s+\{ exp = GV_0<float32>\{[^}]*\}\[[^\]]*\]\n\s+size = \d+ \}/,
+    );
   });
 
   test("grad-of-jit", () => {
