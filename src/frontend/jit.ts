@@ -342,19 +342,39 @@ export function jitCompile(backend: Backend, jaxpr: Jaxpr): JitProgram {
 
     let inputReduction: (JitValue & { type: "red" }) | null = null;
 
-    // May need to reindex gids to match order, returns array of new gids.
-    const addArgs = (args: JitId[]): number[] => {
-      const newGids: number[] = [];
-      for (const jitId of args) {
-        let newGid = inputArgs.indexOf(jitId);
-        if (newGid === -1) {
-          newGid = inputArgs.length;
-          inputArgs.push(jitId);
+    // Number gids in a canonical order, so that a value reached through two
+    // inputs is reindexed the same way regardless of which input came first.
+    // Otherwise `f(y.ref, x.ref)` followed by `f(x.ref, y)` gives `y` different
+    // gids in each input, so its expression is copied instead of shared and
+    // the fused expression can double at every step. JitIds are allocated in
+    // increasing order, so sorting keeps the numbering stable as an expression
+    // grows and new arguments are fused into it.
+    const argSet = new Set<JitId>();
+    for (const input of eqn.inputs) {
+      if (input instanceof Var) {
+        const jv = ctx.get(input)!;
+        if (jv.type === "exp" || jv.type === "red") {
+          for (const jitId of jv.args) argSet.add(jitId);
+        } else if (jv.type === "imm") {
+          argSet.add(jv.arg);
+        } else {
+          jv satisfies never; // static check
         }
-        newGids.push(newGid);
       }
-      return newGids;
-    };
+    }
+    inputArgs.push(...[...argSet].sort((a, b) => a - b));
+
+    // May need to reindex gids to match order, returns array of new gids.
+    const gidOf = new Map<JitId, number>();
+    for (let i = 0; i < inputArgs.length; i++) gidOf.set(inputArgs[i], i);
+    const addArgs = (args: JitId[]): number[] =>
+      args.map((jitId) => {
+        const gid = gidOf.get(jitId);
+        if (gid === undefined) {
+          throw new Error("jit: internal, input argument was not registered");
+        }
+        return gid;
+      });
 
     for (const input of eqn.inputs) {
       if (input instanceof Var) {
