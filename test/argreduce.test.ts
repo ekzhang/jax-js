@@ -11,6 +11,23 @@ suite.each(devices)("device:%s", (device) => {
     defaultDevice(device);
   });
 
+  test.each([
+    ["argmax", np.argmax, 2],
+    ["argmin", np.argmin, 0],
+  ] as const)("%s returns the first NaN index", (_, reduce, finiteIndex) => {
+    const x = np.array([
+      [1, NaN, 3, NaN],
+      [1, 2, 4, 3],
+      [NaN, NaN, NaN, NaN],
+    ]);
+    expect(reduce(x.ref).js()).toEqual(1);
+    expect(reduce(x, 1, { keepdims: true }).js()).toEqual([
+      [1],
+      [finiteIndex],
+      [0],
+    ]);
+  });
+
   suite("argmax correctness", () => {
     test("argmax returns first index on ties", () => {
       const x = np.array([3, 5, 5, 2, 5, 1]);

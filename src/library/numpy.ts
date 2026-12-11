@@ -579,39 +579,14 @@ export function average(
  * Returns the indices of the minimum values along an axis.
  *
  * By default, index is into the flatted array, otherwise it is along the
- * specified axis.
+ * specified axis. If a slice contains NaNs, returns the index of its first NaN.
  */
 export function argmin(
   a: ArrayLike,
   axis?: number,
   opts?: core.ReduceOpts,
 ): Array {
-  a = fudgeArray(a);
-  let flattenedNdim: number | undefined;
-  if (axis === undefined) {
-    flattenedNdim = a.ndim;
-    a = a.ravel();
-    axis = 0; // Default to the first axis of the flattened array.
-  } else {
-    axis = checkAxis(axis, a.ndim);
-  }
-  const shape = a.shape;
-  if (shape[axis] === 0) {
-    throw new Error("attempt to get argmin of an empty sequence");
-  }
-  const isMax = equal(a, min(a.ref, axis, { keepdims: true }));
-  const length = array(shape[axis], { dtype: int32, device: a.device });
-  const idx = isMax.astype(DType.Int32).mul(
-    // Index by length-i instead of i, so we can take the max and get the first i.
-    arange(shape[axis], 0, -1, { dtype: int32, device: a.device }).reshape([
-      shape[axis],
-      ...rep(shape.length - axis - 1, 1),
-    ]),
-  );
-  const result = length.sub(max(idx, axis, opts));
-  return flattenedNdim !== undefined && opts?.keepdims
-    ? result.reshape(rep(flattenedNdim, 1))
-    : result;
+  return argReduce(a, axis, opts, "argmin");
 }
 
 /**
@@ -637,12 +612,21 @@ export function nanargmin(
  * Returns the indices of the maximum values along an axis.
  *
  * By default, index is into the flatted array, otherwise it is along the
- * specified axis.
+ * specified axis. If a slice contains NaNs, returns the index of its first NaN.
  */
 export function argmax(
   a: ArrayLike,
   axis?: number,
   opts?: core.ReduceOpts,
+): Array {
+  return argReduce(a, axis, opts, "argmax");
+}
+
+function argReduce(
+  a: ArrayLike,
+  axis: number | undefined,
+  opts: core.ReduceOpts | undefined,
+  op: "argmin" | "argmax",
 ): Array {
   a = fudgeArray(a);
   let flattenedNdim: number | undefined;
@@ -655,11 +639,16 @@ export function argmax(
   }
   const shape = a.shape;
   if (shape[axis] === 0) {
-    throw new Error("attempt to get argmax of an empty sequence");
+    throw new Error(`attempt to get ${op} of an empty sequence`);
   }
-  const isMax = equal(a, max(a.ref, axis, { keepdims: true }));
+  const reduce = op === "argmin" ? min : max;
+  const nanMask = isFloatDtype(a.dtype) ? isnan(a.ref) : undefined;
+  const isExtreme = equal(a, reduce(a.ref, axis, { keepdims: true }));
+  const matches = nanMask
+    ? where(any(nanMask.ref, axis, { keepdims: true }), nanMask, isExtreme)
+    : isExtreme;
   const length = array(shape[axis], { dtype: int32, device: a.device });
-  const idx = isMax.astype(DType.Int32).mul(
+  const idx = matches.astype(DType.Int32).mul(
     // Index by length-i instead of i, so we can take the max and get the first i.
     arange(shape[axis], 0, -1, { dtype: int32, device: a.device }).reshape([
       shape[axis],
