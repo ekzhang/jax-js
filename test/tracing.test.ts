@@ -194,6 +194,24 @@ suite("jax.vjp()", () => {
     expect(backward(1)[0]).toBeAllclose(np.cos(3));
   });
 
+  test("handles an output that also feeds into another output", () => {
+    const f = (x: np.Array): [np.Array, np.Array] => {
+      const y = x.mul(3);
+      return [y.ref.sum(), y];
+    };
+
+    const x = np.array([1, 2, 3]);
+    const [[sum, y], vjpFn] = vjp(f, [x]);
+
+    expect(sum).toBeAllclose(18);
+    expect(y).toBeAllclose([3, 6, 9]);
+
+    const [grad] = vjpFn([np.array(2), np.array([1, 10, 100])]);
+    expect(grad).toBeAllclose([9, 36, 306]);
+
+    vjpFn.dispose();
+  });
+
   test("hasAux returns aux and computes correct gradients", () => {
     const f = (x: np.Array): [np.Array, np.Array] => {
       const loss = x.ref.sum();

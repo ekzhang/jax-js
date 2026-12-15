@@ -250,10 +250,16 @@ export function invertPermutation(axis: number[]): number[] {
 
 /** Topologically sort a DAG, given terminal nodes and an ancestor function. */
 export function toposort<T>(terminals: T[], parents: (node: T) => T[]): T[] {
-  const childCounts: Map<T, number> = new Map();
+  const uniqueTerminals = [...new Set(terminals)];
+
+  // Terminals are seeded with no children, so one that is also a parent of
+  // another node is not pushed onto the stack (and counted) a second time.
+  const childCounts: Map<T, number> = new Map(
+    uniqueTerminals.map((node) => [node, 0]),
+  );
 
   // First iteartion counts the number of children for each node.
-  const stack = [...new Set(terminals)];
+  const stack = [...uniqueTerminals];
   while (true) {
     const node = stack.pop();
     if (!node) break;
@@ -266,13 +272,10 @@ export function toposort<T>(terminals: T[], parents: (node: T) => T[]): T[] {
       }
     }
   }
-  for (const node of terminals) {
-    childCounts.set(node, childCounts.get(node)! - 1);
-  }
 
   // Second iteration produces a reverse topological order.
   const order: T[] = [];
-  const frontier = terminals.filter((n) => !childCounts.get(n));
+  const frontier = uniqueTerminals.filter((n) => !childCounts.get(n));
   while (true) {
     const node = frontier.pop();
     if (!node) break;
