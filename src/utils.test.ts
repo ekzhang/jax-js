@@ -1,7 +1,7 @@
 import { expect, suite, test } from "vitest";
 
 import { AluExp, DType } from "./alu";
-import { FpHash } from "./utils";
+import { FpHash, toposort } from "./utils";
 
 suite("FpHash", () => {
   test("is deterministic and a safe integer", () => {
@@ -52,5 +52,18 @@ suite("FpHash", () => {
     for (let i = 0; i < 50000; i++) seen.add(FpHash.hash(`v${i}`));
     for (let i = 0; i < 2 ** 53; i += 2 ** 47) seen.add(FpHash.hash(i, 1));
     expect(seen.size).toBe(100000 + 50000 + 64);
+  });
+});
+
+suite("toposort()", () => {
+  test("orders terminals that are ancestors of other terminals", () => {
+    // Edges are a -> b -> c, where b and c are both terminals.
+    const parents: Record<string, string[]> = { a: [], b: ["a"], c: ["b"] };
+    expect(toposort(["c", "b"], (n) => parents[n])).toEqual(["a", "b", "c"]);
+    expect(toposort(["b", "c", "b"], (n) => parents[n])).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
   });
 });
