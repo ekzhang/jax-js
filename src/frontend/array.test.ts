@@ -197,6 +197,48 @@ suite.each(devices)("device:%s", (device) => {
         [4, 11, 0, 0],
       ]);
     });
+
+    test.each([
+      [2000, 398], // a few updates per output
+      [4096, 8], // hundreds of updates per output
+      [3000, 1], // every update on one output
+      [1 << 20, 1024], // about a thousand updates on each of many outputs
+    ])(
+      "float32 scatterAdd of %i updates into %i outputs adds in update order",
+      async (numUpdates, numOutputs) => {
+        // Magnitudes from 1e-3 to 1e3, so the order of additions matters.
+        const updates = Array.from(
+          { length: numUpdates },
+          (_, i) =>
+            ((((i * 2654435761) % 1997) - 998) / 7) * 10 ** ((i % 7) - 3),
+        );
+        // Some indices fall outside the output and are dropped.
+        const indices = Array.from(
+          { length: numUpdates },
+          (_, i) => ((i * 40503) % (numOutputs + 2)) - 1,
+        );
+        const expected = new Float32Array(numOutputs);
+        for (let i = 0; i < numUpdates; i++) {
+          const o = indices[i];
+          if (o >= 0 && o < numOutputs)
+            expected[o] = Math.fround(expected[o] + Math.fround(updates[i]));
+        }
+        for (let run = 0; run < 10; run++) {
+          const result = scatter(
+            array(updates),
+            [array(indices, { dtype: DType.Int32 })],
+            {
+              op: ScatterOp.Add,
+              shape: [numOutputs],
+              axis: [0],
+              outDim: 0,
+              uniqueIndices: false,
+            },
+          ) as JaxArray;
+          expect(await result.data()).toEqual(expected);
+        }
+      },
+    );
   }
 
   test("can construct arrays from data", () => {
