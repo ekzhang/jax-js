@@ -2,6 +2,7 @@ import {
   defaultDevice,
   devices,
   grad,
+  hessian,
   init,
   jit,
   jvp,
@@ -3665,6 +3666,34 @@ suite.each(devices)("device:%s", (device) => {
         expect(y.js()).toEqual([Infinity, Infinity, 1, 0, 0, 0]);
       });
     }
+
+    test("gradient is finite at a zero base", () => {
+      const x = np.array([0, -1, 3]);
+      const gradPower = (exponent: number) =>
+        grad((x: np.Array) => np.power(x, exponent).sum());
+      expect(gradPower(1)(x.ref)).toBeAllclose([1, 1, 1]);
+      expect(gradPower(2)(x.ref)).toBeAllclose([0, -2, 6]);
+      expect(gradPower(3)(x.ref)).toBeAllclose([0, 3, 27]);
+      expect(jit(gradPower(2))(x)).toBeAllclose([0, -2, 6]);
+      expect(gradPower(2.5)(np.array([0, 4]))).toBeAllclose([0, 20]);
+    });
+
+    test("gradient of the exponent is zero at a zero base", () => {
+      const dy = grad((y: np.Array) => np.power(np.array([0, 2]), y).sum())(
+        np.array([2, 2]),
+      );
+      expect(dy).toBeAllclose([0, 4 * Math.LN2]);
+    });
+
+    test("second derivative at a zero base", () => {
+      const h = hessian((x: np.Array) => np.power(x, 2).sum())(
+        np.array([0, 3]),
+      );
+      expect(h).toBeAllclose([
+        [2, 0],
+        [0, 2],
+      ]);
+    });
   });
 
   suite("jax.numpy.floatPower()", () => {

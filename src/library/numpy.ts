@@ -3291,10 +3291,24 @@ export const power = jit(function power(x1: Array, x2: Array) {
   );
   // For ensuring pow(x, +-0) == 1 for every x, and pow(+-1, +-inf) == 1.
   const isOne = logicalAnd(absolute(x1.ref).equal(1), isinf(x2.ref));
+  // The derivative of log() is infinite at zero, so a zero base needs its own
+  // branch for x2 >= 1. It is x1 if x2 = 1, x1^2 if x2 = 2 and 0 otherwise,
+  // which has the first and second derivatives of x1^x2 at zero.
+  const isZero = logicalAnd(x1.ref.equal(0), greaterEqual(x2.ref, 1));
+  const powerOfZero = where(
+    x2.ref.equal(1),
+    x1.ref,
+    where(x2.ref.equal(2), square(x1.ref), 0),
+  );
+  const base = where(isZero.ref, 1, absolute(x1));
   return where(
     logicalOr(x2.ref.equal(0), isOne),
     1,
-    where(shouldBeNaN, nan, exp(log(absolute(x1)).mul(x2)).mul(resultSign)),
+    where(
+      shouldBeNaN,
+      nan,
+      where(isZero, powerOfZero, exp(log(base).mul(x2)).mul(resultSign)),
+    ),
   );
 });
 
