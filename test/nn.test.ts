@@ -3,6 +3,7 @@ import {
   devices,
   grad,
   init,
+  jit,
   nn,
   numpy as np,
 } from "@jax-js/jax";
@@ -302,6 +303,20 @@ suite.each(devices)("device:%s", (device) => {
         [0, 0, 1],
         [0, 1, 0],
       ]);
+    });
+
+    test("encodes out-of-range indices as zeros", () => {
+      const oneHot = (x: np.Array) => nn.oneHot(x, 3);
+      const x = np.array([0, -1, 2, 3, -3], { dtype: np.int32 });
+      const expected = [
+        [1, 0, 0],
+        [0, 0, 0],
+        [0, 0, 1],
+        [0, 0, 0],
+        [0, 0, 0],
+      ];
+      expect(oneHot(x.ref).js()).toEqual(expected);
+      expect(jit(oneHot)(x).js()).toEqual(expected);
     });
   });
 
