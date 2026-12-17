@@ -9,6 +9,7 @@ import {
   ArrayLike,
   clip,
   einsum,
+  equal,
   exp,
   expandDims,
   expm1,
@@ -27,7 +28,7 @@ import {
   where,
   zerosLike,
 } from "./numpy";
-import { eye, fudgeArray, tri } from "../frontend/array";
+import { fudgeArray, tri } from "../frontend/array";
 import {
   type Axis,
   erfc,
@@ -425,7 +426,8 @@ export function standardize(
  * One-hot encodes the given indices.
  *
  * Each index in the integer input `x` is encoded as a vector of zeros of length
- * `numClasses`, with a 1 at the index position specified by its value.
+ * `numClasses`, with a 1 at the index position specified by its value. Indices
+ * outside the range `[0, numClasses)` are encoded as all zeros.
  *
  * ```js
  * import { nn, numpy as np } from '@jax-js/jax';
@@ -441,7 +443,11 @@ export function oneHot(x: Array, numClasses: number): Array {
   if (isFloatDtype(x.dtype)) {
     throw new TypeError(`oneHot expects integers, got ${x.dtype}`);
   }
-  return eye(numClasses, undefined, { device: x.device }).slice(x);
+  const classes = arange(0, numClasses, 1, {
+    dtype: x.dtype,
+    device: x.device,
+  });
+  return equal(expandDims(x, -1), classes).astype(DType.Float32);
 }
 
 /**
