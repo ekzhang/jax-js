@@ -6451,6 +6451,14 @@ suite.each(devices)("device:%s", (device) => {
       );
       expect(result.js()).toEqual([256, 1, 3]);
     });
+
+    test("int32 right shift keeps the sign", () => {
+      const result = np.rightShift(
+        np.array([-7, -1, -256, 7], { dtype: np.int32 }),
+        np.array([2, 1, 4, 1], { dtype: np.int32 }),
+      );
+      expect(result.js()).toEqual([-2, -1, -16, 3]);
+    });
   });
 
   suite("jax.numpy.copysign()", () => {
