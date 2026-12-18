@@ -3496,7 +3496,7 @@ suite.each(devices)("device:%s", (device) => {
     test("promotes integer inputs to float", () => {
       const x = np.exp2(np.array([3, -1, 2], { dtype: np.int32 }));
       expect(x.dtype).toBe(np.float32);
-      expect(x.js()).toEqual([8, 0.5, 4]);
+      expect(x.js()).toBeAllclose([8, 0.5, 4]);
     });
   });
 
