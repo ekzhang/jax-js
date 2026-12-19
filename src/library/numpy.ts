@@ -2714,6 +2714,11 @@ export { absolute as abs };
 export function sign(x: ArrayLike): Array {
   x = fudgeArray(x);
   const signs = where(notEqual(x.ref, 0), where(less(x.ref, 0), -1, 1), 0);
+  if (!isFloatDtype(x.dtype)) {
+    const dtype = x.dtype;
+    x.dispose();
+    return astype(signs, dtype);
+  }
   return where(isnan(x), NaN, signs);
 }
 
@@ -3107,7 +3112,7 @@ export function frexp(x: ArrayLike): [Array, Array] {
 
 /** Calculate `2**p` for all p in the input array. */
 export function exp2(p: ArrayLike): Array {
-  return exp(multiply(p, Math.LN2));
+  return exp(multiply(core.promoteToFloat(p), Math.LN2));
 }
 
 /** Return the base-2 logarithm of x, element-wise. */
@@ -3202,7 +3207,7 @@ export const logaddexp2 = jit(function logaddexp2(x1: Array, x2: Array): Array {
 
 /** Convert angles from degrees to radians. */
 export function deg2rad(x: ArrayLike): Array {
-  return multiply(x, pi / 180);
+  return multiply(core.promoteToFloat(x), pi / 180);
 }
 
 /** @function Alias of `jax.numpy.deg2rad()`. */
@@ -3210,7 +3215,7 @@ export const radians = deg2rad;
 
 /** Convert angles from radians to degrees. */
 export function rad2deg(x: ArrayLike): Array {
-  return multiply(x, 180 / pi);
+  return multiply(core.promoteToFloat(x), 180 / pi);
 }
 
 /** @function Alias of `jax.numpy.rad2deg()`. */

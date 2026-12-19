@@ -2984,6 +2984,12 @@ suite.each(devices)("device:%s", (device) => {
       const x = np.array([-Infinity, -2.5, -0, 0, 2.5, Infinity, NaN]);
       expect(np.sign(x).js()).toEqual([-1, -1, 0, 0, 1, 1, NaN]);
     });
+
+    test("keeps the dtype of integer inputs", () => {
+      const x = np.sign(np.array([-10, 0, 5], { dtype: np.int32 }));
+      expect(x.dtype).toBe(np.int32);
+      expect(x.js()).toEqual([-1, 0, 1]);
+    });
   });
 
   suite("jax.numpy.signbit()", () => {
@@ -3485,6 +3491,23 @@ suite.each(devices)("device:%s", (device) => {
     test("exp2(0) = 1", () => {
       const x = np.exp2(0);
       expect(x.js()).toBeCloseTo(1);
+    });
+
+    test("promotes integer inputs to float", () => {
+      const x = np.exp2(np.array([3, -1, 2], { dtype: np.int32 }));
+      expect(x.dtype).toBe(np.float32);
+      expect(x.js()).toBeAllclose([8, 0.5, 4]);
+    });
+  });
+
+  suite("jax.numpy.deg2rad()", () => {
+    test("promotes integer inputs to float", () => {
+      const x = np.deg2rad(np.array([180, 90], { dtype: np.int32 }));
+      expect(x.dtype).toBe(np.float32);
+      expect(x.js()).toBeAllclose([Math.PI, Math.PI / 2]);
+      const y = np.rad2deg(np.array([3], { dtype: np.int32 }));
+      expect(y.dtype).toBe(np.float32);
+      expect(y.js()).toBeAllclose([(3 * 180) / Math.PI]);
     });
   });
 
