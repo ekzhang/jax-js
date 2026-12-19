@@ -1155,7 +1155,7 @@ export class AluExp implements FpHashable {
         case AluOp.BitShift:
           if (this.arg === "shl")
             return this.dtype === DType.Int32 ? (x << y) | 0 : (x << y) >>> 0;
-          return x >>> y;
+          return this.dtype === DType.Int32 ? x >> y : x >>> y;
         case AluOp.Cmplt:
           return Number(x < y);
         case AluOp.Cmpne:

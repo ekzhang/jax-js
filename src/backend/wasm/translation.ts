@@ -100,6 +100,7 @@ export function translateExp(
         else cg.i32.xor();
       } else if (op === AluOp.BitShift) {
         if (arg === "shl") cg.i32.shl();
+        else if (dtype === DType.Int32) cg.i32.shr_s();
         else cg.i32.shr_u();
       } else if (op === AluOp.Cmplt) {
         const srcDtype = src[0].dtype;
