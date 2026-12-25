@@ -11,6 +11,12 @@ export interface ShaderInfo {
   numOutputs: number;
   hasUniform: boolean;
   clearOutputs?: boolean; // Zero-fill output buffers before the first pass.
+  /**
+   * Byte sizes of temporary storage buffers, bound in the group after the
+   * uniform (or group 1). They start zeroed, and a routine's shaders share
+   * them within one dispatch.
+   */
+  scratch?: number[];
   passes: {
     grid: [number, number]; // Grid size (number of workgroups) in x and y.
     uniform?: Uint8Array<ArrayBuffer>; // Optional uniform value.
