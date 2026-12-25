@@ -1654,6 +1654,13 @@ suite.each(devices)("device:%s", (device) => {
       const b = np.array([1, NaN]);
       expect(np.arrayEqual(a, b, { equalNaN: true }).js()).toBe(true);
     });
+
+    test("equalNaN with integer arrays", () => {
+      const a = np.array([1, 2], { dtype: np.int32 });
+      const b = np.array([1, 3], { dtype: np.int32 });
+      expect(np.arrayEqual(a.ref, a.ref, { equalNaN: true }).js()).toBe(true);
+      expect(np.arrayEqual(a, b, { equalNaN: true }).js()).toBe(false);
+    });
   });
 
   suite("jax.numpy.arrayEquiv()", () => {
@@ -2945,6 +2952,14 @@ suite.each(devices)("device:%s", (device) => {
       const x = np.array([-Infinity, Infinity, NaN]);
       const y = np.array([2, NaN, -Infinity]);
       expect(np.fmax(x, y).js()).toEqual([2, Infinity, -Infinity]);
+    });
+
+    test("works on integer inputs", () => {
+      const x = np.array([1, 5], { dtype: np.int32 });
+      const y = np.array([3, 3], { dtype: np.int32 });
+      const z = np.fmax(x, y);
+      expect(z.dtype).toBe(np.int32);
+      expect(z.js()).toEqual([3, 5]);
     });
 
     test("works with jvp", () => {
@@ -5467,6 +5482,18 @@ suite.each(devices)("device:%s", (device) => {
       expect(np.isposinf(x.ref).js()).toEqual([false, true, false, false]);
       x.dispose();
     });
+
+    test.each([np.int32, np.uint32])("returns bool for %s inputs", (dtype) => {
+      const x = np.array([0, 1], { dtype });
+      for (const f of [np.isnan, np.isinf, np.isneginf, np.isposinf]) {
+        const y = f(x.ref);
+        expect(y.dtype).toBe(np.bool);
+        expect(y.js()).toEqual([false, false]);
+      }
+      const y = np.isfinite(x);
+      expect(y.dtype).toBe(np.bool);
+      expect(y.js()).toEqual([true, true]);
+    });
   });
 
   suite("jax.numpy.nanToNum()", () => {
@@ -5504,6 +5531,12 @@ suite.each(devices)("device:%s", (device) => {
       const x = np.array([NaN, Infinity, -Infinity, 42]);
       const y = np.nanToNum(x, { nan: 0, posinf: 100, neginf: -100 });
       expect(y.js()).toEqual([0, 100, -100, 42]);
+    });
+
+    test("keeps integer inputs unchanged", () => {
+      const y = np.nanToNum(np.array([1, -2], { dtype: np.int32 }));
+      expect(y.dtype).toBe(np.int32);
+      expect(y.js()).toEqual([1, -2]);
     });
   });
 
